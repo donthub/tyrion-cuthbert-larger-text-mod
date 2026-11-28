@@ -50,7 +50,7 @@ FEATURES = (
     ("evidence_menu", "Larger evidence menu text, picture on the right; larger 'Obtained evidence' / 'Evidence updated' popup"),
     ("pause_when_unfocused", "Game pauses while another window has focus"),
     ("save_menu", "Save/Load menu: YYYY-MM-DD HH:mm dates, newest save marked (latest)"),
-    ("gamepad_navigation", "Controller navigation stays in the open menu, wraps in lists and the evidence grid; Start/B in investigations"),
+    ("gamepad_navigation", "Controller navigation stays in the open menu, wraps in lists and the evidence grid; Start/B in investigations; A in deductions skips Submit during dialogue"),
     ("selection_border", "Gold border on the selected save slot, evidence item and popup button"),
     ("evidence_buttons", "Evidence menu with a controller: Y presents, LB/RB switch Clues/Spells/People"),
 )

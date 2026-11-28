@@ -99,6 +99,19 @@ Loading sequence:
   game reaches while opening the menu still run. The option names are logged at debug level
   when they change. Missing classes or members disable only the shortcuts (a warning), not
   the navigation.
+- **Deduction submit guard (FR-UI-51b).** A deduction is a `Courtroom.DeductionPrompt`
+  (`deductionFields`: `Courtroom.DeductionPromptField`; `OnConfirm()`; `bool awaiting`,
+  set while `RunOptions` waits for an answer). It stays shown, its Submit button
+  selected, while Yarn lines run over it, so the input module's Submit both advances the
+  line and reaches `Button.OnSubmit`. A skip check on `Button.OnSubmit(BaseEventData)`
+  (a new `InstanceObj1` hook shape) drops the event for a button with a `DeductionPrompt`
+  at or above it unless, at the previous frame tick, the EventSystem selection was in that
+  prompt (found again only when the selection changes, held by a GC handle) and its
+  `awaiting` was set, and it still is. The press that ends the dialogue and lets the game
+  offer the deduction again within the same frame is dropped too. `OnPointerClick` is not
+  hooked, so mouse clicks are unchanged; programmatic presses through `OnSubmit` outside a
+  deduction are unaffected. Skips are logged at debug level. A missing class, field or hook
+  disables only the guard (a warning).
 - **Save/Load menu (FR-UI-47 … FR-UI-50).** Each slot is a `VisualNovel.SaveMenuButton`
   (`Courtroom.CourtSaveMenuButton` in this build) below `Container/Viewport/Content`, with
   the TMP texts `Container/File Name` (the game writes `Save #N`) and `Container/Date`

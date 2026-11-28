@@ -141,7 +141,8 @@ enum class Shape {
     Static0,
     InstanceInt1,
     InstanceRetFilter0,
-    InstanceStrRetBool
+    InstanceStrRetBool,
+    InstanceObj1
 };
 
 using Handler = std::function<void(Object *self)>;
@@ -277,6 +278,14 @@ bool d_instance_str_ret_bool(Object *self, String *a, const MethodInfo *mi) {
     }
     return r;
 }
+template <int N>
+void d_instance_obj1(Object *self, Object *a, const MethodInfo *mi) {
+    Slot &s = g_slots[N];
+    if (skipped(s, self)) return;
+    run(s.prefix, self);
+    reinterpret_cast<void (*)(Object *, Object *, const MethodInfo *)>(s.original)(self, a, mi);
+    run(s.postfix, self);
+}
 template <int... I>
 void *detour_for(Shape shape, int n, std::integer_sequence<int, I...>) {
     static void *const tables[][kSlots] = {
@@ -289,13 +298,14 @@ void *detour_for(Shape shape, int n, std::integer_sequence<int, I...>) {
         {reinterpret_cast<void *>(&d_instance_int1<I>)...},
         {reinterpret_cast<void *>(&d_instance_ret_filter0<I>)...},
         {reinterpret_cast<void *>(&d_instance_str_ret_bool<I>)...},
+        {reinterpret_cast<void *>(&d_instance_obj1<I>)...},
     };
     return tables[static_cast<int>(shape)][n];
 }
 
 // Hooks a managed method. The handler runs before (prefix) or after the
 // original; a skip check can suppress the original for some objects (only
-// Instance0 and InstanceInt1 hooks check it). Methods that the compiler folded
+// Instance0, InstanceInt1 and InstanceObj1 hooks check it). Methods that the compiler folded
 // into one body share a slot.
 bool hook(const MethodInfo *m, Shape shape, bool prefix, Handler handler, std::string &error, Skip skip = nullptr,
           Filter filter = nullptr, BoolFilter bool_filter = nullptr) {
@@ -695,6 +705,7 @@ void log_versions() {
 
 void evidence_frame();
 void investigation_frame();
+void deduction_frame();
 
 void on_frame(Object *) {
     ++g_frames;
@@ -707,6 +718,7 @@ void on_frame(Object *) {
     if (g_runtime->wants_frames()) g_runtime->on_frame(*g_ui);
     evidence_frame();
     investigation_frame();
+    deduction_frame();
     if (g_commands && g_frames % 30 == 0) poll_commands();
 }
 
@@ -876,6 +888,7 @@ Object *navigate(Object *self, Object *result, nav::Dir dir) {
 }
 
 void install_investigation();
+void install_deduction();
 
 // Hooks Selectable.FindSelectableOn{Left,Right,Up,Down}, which Selectable.OnMove
 // calls; Scrollbar and Slider override them and call these.
@@ -928,6 +941,7 @@ void install_navigation() {
     }
     g_runtime->global_applied(kNavigation);
     install_investigation();
+    install_deduction();
 }
 
 
@@ -1409,6 +1423,112 @@ void install_investigation() {
     v.cancel = pinned_string("Cancel");
     v.ready = true;
     g_log.write(Level::Debug, "investigation shortcuts ready");
+}
+
+// --- deduction submit guard (FR-UI-51b) ----------------------------------------------
+// A deduction (Courtroom.DeductionPrompt, the sentence put together from parts)
+// stays on screen, with its Submit button selected, while dialogue runs over
+// it, e.g. after a wrong answer. A (Submit) advances that dialogue, and the
+// EventSystem also sends it to the selected button, pressing Submit behind the
+// dialogue. The prompt's `awaiting` is set while it waits for an answer
+// (RunOptions). A Submit event (Button.OnSubmit) for a button inside a prompt
+// is dropped unless, at the previous frame tick, the selection was already in
+// that prompt and it was awaiting, so the press that ends the dialogue and
+// brings the prompt back in the same frame doesn't submit either. Clicks
+// (OnPointerClick) are unchanged. Part of the controller navigation.
+
+struct Deduction {
+    Class *button = nullptr;
+    il2cpp::FieldInfo *awaiting = nullptr;  // set once installed
+    // The prompt at or above the selection (held while it is), by the
+    // selection's instance id.
+    int selected_id = 0;
+    il2cpp::GCHandle prompt = 0;
+    bool ready = false;  // that prompt was awaiting an answer at the last frame tick
+};
+Deduction g_ded;
+
+bool awaiting_answer(Object *prompt) {
+    bool awaiting = false;
+    il2cpp::il2cpp_field_get_value(prompt, g_ded.awaiting, &awaiting);
+    return awaiting;
+}
+
+void forget_prompt() {
+    if (g_ded.prompt) il2cpp::il2cpp_gchandle_free(g_ded.prompt);
+    g_ded.prompt = 0;
+    g_ded.selected_id = 0;
+    g_ded.ready = false;
+}
+
+void deduction_frame() {
+    if (!g_ded.awaiting || !g_runtime->global_enabled(kNavigation)) return;
+    try {
+        g_ded.ready = false;
+        Handle selected = g_ui->selected();
+        if (!selected) {
+            forget_prompt();
+            return;
+        }
+        int id = g_ui->instance_id(selected);
+        if (id != g_ded.selected_id) {
+            // The selection moved: find its prompt again (a walk up the hierarchy).
+            forget_prompt();
+            g_ded.selected_id = id;
+            if (Object *prompt = g_ui->enclosing(selected, Comp::DeductionPrompt))
+                g_ded.prompt = il2cpp::il2cpp_gchandle_new(prompt, false);
+        }
+        Object *prompt = g_ded.prompt ? il2cpp::il2cpp_gchandle_get_target(g_ded.prompt) : nullptr;
+        g_ded.ready = prompt && awaiting_answer(prompt);
+    } catch (const std::exception &e) {
+        forget_prompt();
+        g_ded.awaiting = nullptr;  // only the guard stops
+        g_log.write(Level::Error, std::string("deduction submit guard stopped: ") + e.what());
+    }
+}
+
+// Skip check of Button.OnSubmit: true drops the Submit event.
+bool skip_deduction_submit(Object *button) {
+    if (!g_ded.awaiting || !g_runtime->global_enabled(kNavigation) || !engine::is_a(button, g_ded.button))
+        return false;
+    Handle go = g_ui->game_object_of(button);
+    Object *prompt = go ? g_ui->enclosing(go, Comp::DeductionPrompt) : nullptr;
+    if (!prompt) return false;
+    Object *known = g_ded.prompt ? il2cpp::il2cpp_gchandle_get_target(g_ded.prompt) : nullptr;
+    if (g_ded.ready && prompt == known && awaiting_answer(prompt)) return false;
+    g_log.write(Level::Debug, "deduction: Submit on '" + g_ui->name(go) + "' ignored, no answer awaited");
+    return true;
+}
+
+// Without its class, field or hook point the guard stays off (a warning); the
+// rest of the navigation is unaffected.
+void install_deduction() {
+    auto unavailable = [](const std::string &reason) {
+        g_log.write(Level::Warn, "deduction submit guard unavailable: " + reason);
+    };
+    Class *prompt = g_classes->comp[static_cast<int>(Comp::DeductionPrompt)];
+    g_ded.button = g_classes->comp[static_cast<int>(Comp::Button)];
+    if (!prompt || !g_ded.button) {
+        unavailable("DeductionPrompt or Button is missing");
+        return;
+    }
+    il2cpp::FieldInfo *awaiting = il2cpp::il2cpp_class_get_field_from_name(prompt, "awaiting");
+    if (!awaiting || is_static(awaiting)) {
+        unavailable("DeductionPrompt.awaiting is missing");
+        return;
+    }
+    const MethodInfo *on_submit = engine::find_method(g_ded.button, "OnSubmit", 1);
+    if (!on_submit || !returns_as_shaped(on_submit, Shape::InstanceObj1)) {
+        unavailable(on_submit ? "Button.OnSubmit has an unexpected return type" : "Button.OnSubmit not found");
+        return;
+    }
+    std::string error;
+    if (!hook(on_submit, Shape::InstanceObj1, true, nullptr, error, skip_deduction_submit)) {
+        unavailable("Button.OnSubmit: " + error);
+        return;
+    }
+    g_ded.awaiting = awaiting;  // last: the guard runs only once installed
+    g_log.write(Level::Debug, "deduction submit guard ready");
 }
 
 // --- config file (written by the in-game settings tab) ---------------------------

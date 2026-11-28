@@ -46,6 +46,7 @@ const ClassName kCompClasses[] = {
     {"Courtroom", "OptionButtonList"},
     {"VisualNovel", "MoveLocationMenu"},
     {"VisualNovel", "BasicDialogueChoice"},
+    {"Courtroom", "DeductionPrompt"},
 };
 static_assert(sizeof(kCompClasses) / sizeof(kCompClasses[0]) == static_cast<size_t>(Comp::Count), "classes");
 

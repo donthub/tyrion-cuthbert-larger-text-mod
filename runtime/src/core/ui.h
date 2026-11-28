@@ -68,6 +68,7 @@ enum class Comp {
     OptionButtonList,     // Courtroom.OptionButtonList
     MoveLocationMenu,     // VisualNovel.MoveLocationMenu
     BasicDialogueChoice,  // VisualNovel.BasicDialogueChoice
+    DeductionPrompt,      // Courtroom.DeductionPrompt: the deductions (FR-UI-51b)
     Count
 };
 
