@@ -43,6 +43,9 @@ const ClassName kCompClasses[] = {
     {"VisualNovel", "SaveMenu"},
     {"VisualNovel", "SaveMenuButton"},
     {"UIBase", "GUIConfirm"},
+    {"Courtroom", "OptionButtonList"},
+    {"VisualNovel", "MoveLocationMenu"},
+    {"VisualNovel", "BasicDialogueChoice"},
 };
 static_assert(sizeof(kCompClasses) / sizeof(kCompClasses[0]) == static_cast<size_t>(Comp::Count), "classes");
 
@@ -856,13 +859,24 @@ Object *UnityUi::active_component(Object *component, Class *c) {
 }
 
 bool UnityUi::inside(Object *selectable, Comp c) {
-    Class *k = k_.comp[static_cast<int>(c)];
-    if (!k) return false;
-    const MethodInfo *get_parent = method(k_.Transform, "get_parent", 0);
     Handle go = game_object_of(selectable);
-    for (Object *t = go ? transform(go) : nullptr; t; t = invoke(get_parent, t))
-        if (active_component(t, k)) return true;
-    return false;
+    return go && enclosing(go, c);
+}
+
+Object *UnityUi::enclosing(Handle go, Comp c) {
+    Class *k = k_.comp[static_cast<int>(c)];
+    if (!k || !go) return nullptr;
+    const MethodInfo *get_parent = method(k_.Transform, "get_parent", 0);
+    for (Object *t = transform(go); t; t = invoke(get_parent, t))
+        if (Object *found = active_component(t, k)) return found;
+    return nullptr;
+}
+
+Handle UnityUi::game_object_or_self(Object *o) {
+    if (!o) return nullptr;
+    if (is_a(o, k_.GameObject)) return pin(o);
+    if (is_a(o, k_.Component)) return game_object_of(o);
+    return nullptr;
 }
 
 Object *UnityUi::save_slot_neighbour(Object *selectable, bool down) {

@@ -7,6 +7,7 @@
 // Unity's pick is acceptable and, if not, which one to take instead. Plain data
 // only, so it is testable without the game.
 #pragma once
+#include <string>
 #include <vector>
 
 #include "ui.h"
@@ -55,5 +56,12 @@ int step_wrapping(int index, int count, bool forward);
 // entries' rects: same row when the vertical centres differ by less than half
 // self's height, same column likewise by width. -1 when there is no other entry.
 int grid_step(const std::vector<Bounds> &cells, int self, Dir dir);
+
+// The controller shortcuts of the investigation screens (Start presses
+// "Menus" on the toolbar, B presses "Back" on Talk): the index of the one
+// option button named `wanted` (case, surrounding spaces and rich-text tags
+// ignored), -1 when
+// there is none or more than one.
+int shortcut_target(const std::vector<std::string> &names, const std::string &wanted);
 
 }  // namespace ltm::nav

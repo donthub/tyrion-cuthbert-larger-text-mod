@@ -63,6 +63,11 @@ enum class Comp {
     SaveMenu,
     SaveMenuButton,
     GuiConfirm,      // UIBase.GUIConfirm: the confirmation popups
+    // The investigation screens (FR-UI-51a): the choice of Examine, Talk, ...,
+    // the Move screen and the dialogue choices (Talk's "Conversations").
+    OptionButtonList,     // Courtroom.OptionButtonList
+    MoveLocationMenu,     // VisualNovel.MoveLocationMenu
+    BasicDialogueChoice,  // VisualNovel.BasicDialogueChoice
     Count
 };
 

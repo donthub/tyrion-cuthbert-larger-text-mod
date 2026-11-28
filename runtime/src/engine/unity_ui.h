@@ -96,6 +96,11 @@ class UnityUi : public Ui {
     // Whether an active and enabled component `c` is on the selectable's object
     // or above it.
     bool inside(Object *selectable, Comp c);
+    // The nearest active and enabled component `c` at or above `go`, nullptr
+    // when none.
+    Object *enclosing(Handle go, Comp c);
+    // The same for a component reference: its GameObject, nullptr when none.
+    Handle game_object_or_self(Object *component_or_object);
     // For a Save/Load slot button: the slot above or below it, empty or not,
     // wrapping at the ends of the list; nullptr for anything else.
     Object *save_slot_neighbour(Object *selectable, bool down);

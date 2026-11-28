@@ -23,7 +23,7 @@ const std::vector<ModControl> &mod_controls() {
         {"pause_when_unfocused", "Pause in Background", "The game ignores input while another window has focus."},
         {"save_menu", "Save Menu", "Save/Load menu: dates as YYYY-MM-DD HH:mm, and the newest save marked (latest)."},
         {"gamepad_navigation", "Navigation",
-         "Controller selection stays on the visible buttons of the open menu and wraps around within it."},
+         "Controller selection stays on the visible buttons of the open menu and wraps around within it. In investigations, Start opens the menus and B goes back from Talk and Move."},
         {"selection_border", "Selection Border",
          "A gold border around the selected save slot, evidence item or popup button."},
         {"evidence_buttons", "Evidence Buttons",

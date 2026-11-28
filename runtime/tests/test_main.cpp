@@ -1761,3 +1761,17 @@ TEST(navigation_leaves_explicit_links_alone) {
     CHECK(nav::corrects(nav_button(1, 1, 0, 0, nav::Mode::Vertical)));
     CHECK(nav::corrects(nav_button(1, 1, 0, 0, nav::Mode::Horizontal)));
 }
+
+TEST(investigation_shortcut_targets_the_named_option) {
+    std::vector<std::string> toolbar = {"Examine", "Talk", "Move", "Present", "Menus"};
+    CHECK(nav::shortcut_target(toolbar, "Menus") == 4);
+    CHECK(nav::shortcut_target(toolbar, "Back") == -1);  // B does nothing on the toolbar
+    std::vector<std::string> talk = {"About the case", " back ", "Witness"};
+    CHECK(nav::shortcut_target(talk, "Back") == 1);      // case and spaces ignored
+    CHECK(nav::shortcut_target(talk, "Menus") == -1);
+    CHECK(nav::shortcut_target({"Back", "Back"}, "Back") == -1);  // ambiguous: nothing
+    CHECK(nav::shortcut_target({}, "Menus") == -1);
+    CHECK(nav::shortcut_target({"Menu"}, "Menus") == -1);
+    CHECK(nav::shortcut_target({"Backstory"}, "Back") == -1);
+    CHECK(nav::shortcut_target({"Topic", "<b>Back</b>"}, "Back") == 1);  // a shown text with tags
+}

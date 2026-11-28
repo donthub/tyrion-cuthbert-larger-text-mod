@@ -112,4 +112,35 @@ int grid_step(const std::vector<Bounds> &cells, int self, Dir dir) {
     return next >= 0 ? next : first;
 }
 
+namespace {
+
+std::string folded(const std::string &raw) {
+    std::string s;  // without rich-text tags
+    bool tag = false;
+    for (char c : raw) {
+        if (c == '<') tag = true;
+        else if (c == '>' && tag) tag = false;
+        else if (!tag) s += c;
+    }
+    const char *const space = " \t\r\n";
+    size_t b = s.find_first_not_of(space), e = s.find_last_not_of(space);
+    std::string r = b == std::string::npos ? std::string() : s.substr(b, e - b + 1);
+    for (char &c : r)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return r;
+}
+
+}  // namespace
+
+int shortcut_target(const std::vector<std::string> &names, const std::string &wanted) {
+    std::string want = folded(wanted);
+    int found = -1;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (folded(names[i]) != want) continue;
+        if (found >= 0) return -1;  // ambiguous
+        found = static_cast<int>(i);
+    }
+    return found;
+}
+
 }  // namespace ltm::nav

@@ -75,6 +75,9 @@ std::unique_ptr<Runtime> g_runtime;
 std::unique_ptr<engine::UnityClasses> g_classes;
 std::unique_ptr<engine::UnityUi> g_ui;
 bool g_busy = false;
+// Game actions a callback asks for, run right after it returns (outside
+// `guarded`), so the hooks the game reaches while doing them still run.
+std::vector<std::function<void()>> g_deferred;
 uint64_t g_frames = 0;
 
 std::string narrow(const std::wstring &w) {
@@ -112,6 +115,18 @@ void guarded(F &&f) {
     } catch (...) {
     }
     g_busy = false;
+    if (g_deferred.empty()) return;
+    std::vector<std::function<void()>> actions;
+    actions.swap(g_deferred);
+    for (auto &a : actions) {
+        try {
+            a();
+        } catch (const std::exception &e) {
+            g_log.write(Level::Error, std::string("unexpected error in a deferred action: ") + e.what());
+        } catch (...) {
+            g_log.write(Level::Error, "unexpected error in a deferred action");
+        }
+    }
 }
 
 // --- hooks --------------------------------------------------------------------
@@ -679,6 +694,7 @@ void log_versions() {
 }
 
 void evidence_frame();
+void investigation_frame();
 
 void on_frame(Object *) {
     ++g_frames;
@@ -690,6 +706,7 @@ void on_frame(Object *) {
     }
     if (g_runtime->wants_frames()) g_runtime->on_frame(*g_ui);
     evidence_frame();
+    investigation_frame();
     if (g_commands && g_frames % 30 == 0) poll_commands();
 }
 
@@ -858,6 +875,8 @@ Object *navigate(Object *self, Object *result, nav::Dir dir) {
     }
 }
 
+void install_investigation();
+
 // Hooks Selectable.FindSelectableOn{Left,Right,Up,Down}, which Selectable.OnMove
 // calls; Scrollbar and Slider override them and call these.
 void install_navigation() {
@@ -908,6 +927,7 @@ void install_navigation() {
         }
     }
     g_runtime->global_applied(kNavigation);
+    install_investigation();
 }
 
 
@@ -959,18 +979,20 @@ bool is_static(il2cpp::FieldInfo *f) { return (il2cpp::il2cpp_field_get_flags(f)
 // Whether the game is in controller mode (UIBase.ControllerModeHandler, which
 // also switches the buttons between text and controller glyphs). Reads fields
 // only, so the input filter can call it.
-bool controller_mode() {
+bool controller_mode(il2cpp::FieldInfo *instance, il2cpp::FieldInfo *active_field) {
     bool active = false;
-    if (is_static(g_ev.mode_active)) {
-        il2cpp::il2cpp_field_static_get_value(g_ev.mode_active, &active);
+    if (is_static(active_field)) {
+        il2cpp::il2cpp_field_static_get_value(active_field, &active);
         return active;
     }
     Object *handler = nullptr;
-    il2cpp::il2cpp_field_static_get_value(g_ev.mode_instance, &handler);
+    il2cpp::il2cpp_field_static_get_value(instance, &handler);
     if (!handler) return false;
-    il2cpp::il2cpp_field_get_value(handler, g_ev.mode_active, &active);
+    il2cpp::il2cpp_field_get_value(handler, active_field, &active);
     return active;
 }
+
+bool controller_mode() { return controller_mode(g_ev.mode_instance, g_ev.mode_active); }
 
 bool is_below(Handle go, Handle root) {
     for (Handle h = go; h; h = g_ui->parent(h))
@@ -1155,6 +1177,238 @@ void install_evidence_buttons() {
         return;
     }
     g_runtime->global_applied(kEvidenceButtons);
+}
+
+// --- investigation shortcuts (FR-UI-51a) --------------------------------------------
+// The investigation choice (Examine, Talk, Move, Present, Menus) is a
+// Courtroom.OptionButtonList, the Talk topics ("Conversations") a
+// VisualNovel.BasicDialogueChoice with a back button, the Move screen a
+// VisualNovel.MoveLocationMenu with a cancel button. None of them reads Start
+// or B. With a controller, Start ("Open Menus", as in dialogue) presses the
+// list's "Menus" option, and B ("Cancel") presses the shown back or cancel
+// button, as A on that button would (Button.OnSubmit). Part of the controller
+// navigation. Keyboard and mouse are unchanged.
+
+enum class Screen { None, Options, Move, Choice };
+
+struct Investigation {
+    bool ready = false;
+    Class *button = nullptr, *re_input = nullptr, *player_helper = nullptr, *player = nullptr, *time = nullptr;
+    il2cpp::FieldInfo *option_buttons = nullptr, *option_name = nullptr, *option_object = nullptr,
+                      *cancel_button = nullptr, *back_button = nullptr, *mode_instance = nullptr,
+                      *mode_active = nullptr;
+    String *player_name = nullptr, *open_menus = nullptr, *cancel = nullptr;  // pinned
+    // The screen the selection is in, by instance id of the selection and of
+    // the screen's object; 0 = none.
+    int selected_id = 0, screen_id = 0;
+    Screen screen = Screen::None;
+    // The screen that had the focus in the previous Unity frame, and that frame.
+    int previous_screen_id = 0, frame = -1;
+    std::string logged_options;  // the option names last logged
+};
+Investigation g_inv;
+
+String *pinned_string(const char *s);
+
+// The elements of a managed array or List<T>.
+std::vector<Object *> elements(Object *collection) {
+    std::vector<Object *> out;
+    if (!collection) return out;
+    Class *k = il2cpp::il2cpp_object_get_class(collection);
+    std::string name = il2cpp::il2cpp_class_get_name(k);
+    Object *array = collection;
+    size_t size = 0;
+    if (name.size() > 2 && name.compare(name.size() - 2, 2, "[]") == 0) {
+        size = *reinterpret_cast<uintptr_t *>(reinterpret_cast<uint8_t *>(array) + 3 * sizeof(void *));
+    } else if (name == "List`1") {
+        il2cpp::FieldInfo *items = il2cpp::il2cpp_class_get_field_from_name(k, "_items");
+        il2cpp::FieldInfo *count = il2cpp::il2cpp_class_get_field_from_name(k, "_size");
+        if (!items || !count) throw Mismatch("a List without _items/_size");
+        int32_t n = 0;
+        il2cpp::il2cpp_field_get_value(collection, count, &n);
+        array = field_object(collection, items);
+        if (!array || n < 0) return out;
+        size_t capacity = *reinterpret_cast<uintptr_t *>(reinterpret_cast<uint8_t *>(array) + 3 * sizeof(void *));
+        size = std::min(static_cast<size_t>(n), capacity);
+    } else {
+        throw Mismatch("unexpected collection type " + name);
+    }
+    Object **data = reinterpret_cast<Object **>(reinterpret_cast<uint8_t *>(array) + 4 * sizeof(void *));
+    out.assign(data, data + size);
+    return out;
+}
+
+// The Button on the object of `o` (a GameObject or a component), nullptr when
+// it has none or is inactive.
+Object *button_of(Object *o) {
+    Handle go = g_ui->game_object_or_self(o);
+    if (!go || !g_ui->active_in_hierarchy(go)) return nullptr;
+    return invoke(method(g_classes->GameObject, "GetComponent", 1, {"System.Type"}), go,
+                  {engine::type_object(g_inv.button)});
+}
+
+// The shown options of a list: their names and buttons.
+void options_of(Object *list, std::vector<std::string> &names, std::vector<Object *> &buttons) {
+    for (Object *option : elements(field_object(list, g_inv.option_buttons))) {
+        if (!option) continue;
+        Object *where = g_inv.option_object ? field_object(option, g_inv.option_object) : nullptr;
+        Object *button = button_of(where ? where : option);
+        if (!button) continue;
+        String *name = nullptr;
+        il2cpp::il2cpp_field_get_value(option, g_inv.option_name, &name);
+        names.push_back(engine::to_utf8(name));
+        buttons.push_back(button);
+    }
+}
+
+bool pressed(Object *player, String *action) {
+    return engine::unbox<bool>(
+        invoke(method(g_inv.player, "GetButtonDown", 1, {"System.String"}), player, {action}));
+}
+
+// Presses `button` like A on it, after the frame callback returns.
+void press(Object *button, const std::string &what) {
+    g_log.write(Level::Debug, "investigation: " + what);
+    il2cpp::GCHandle handle = il2cpp::il2cpp_gchandle_new(button, false);
+    g_deferred.push_back([handle] {
+        Object *b = il2cpp::il2cpp_gchandle_get_target(handle);
+        il2cpp::il2cpp_gchandle_free(handle);
+        if (!b) return;
+        void *no_event = nullptr;
+        invoke(method(g_inv.button, "OnSubmit", 1), b, {no_event});
+    });
+}
+
+// The screen at or above the selection: its component and kind.
+Object *screen_of(Handle selected, Screen &kind) {
+    const std::pair<Comp, Screen> kinds[] = {{Comp::MoveLocationMenu, Screen::Move},
+                                             {Comp::BasicDialogueChoice, Screen::Choice},
+                                             {Comp::OptionButtonList, Screen::Options}};
+    for (const auto &k : kinds)
+        if (Object *screen = g_ui->enclosing(selected, k.first)) {
+            kind = k.second;
+            return screen;
+        }
+    kind = Screen::None;
+    return nullptr;
+}
+
+void investigation_frame() {
+    if (!g_inv.ready || !g_runtime->global_enabled(kNavigation)) return;
+    try {
+        // The frame callback can run more than once per Unity frame; the
+        // buttons are read once per frame, so a press acts once.
+        int frame = engine::unbox<int32_t>(invoke(method(g_inv.time, "get_frameCount", 0), nullptr));
+        if (frame == g_inv.frame) return;
+        g_inv.frame = frame;
+        int previous = g_inv.previous_screen_id;
+        g_inv.previous_screen_id = 0;
+        Handle selected = g_ui->selected();
+        if (!selected) {
+            g_inv.selected_id = g_inv.screen_id = 0;
+            return;
+        }
+        int id = g_ui->instance_id(selected);
+        if (id != g_inv.selected_id) {
+            // The selection moved: find its screen again.
+            g_inv.selected_id = id;
+            Handle screen = g_ui->game_object_of(screen_of(selected, g_inv.screen));
+            g_inv.screen_id = screen ? g_ui->instance_id(screen) : 0;
+        }
+        if (!g_inv.screen_id) return;
+        g_inv.previous_screen_id = g_inv.screen_id;
+        // Only on a screen that already had the focus last frame: a menu closed
+        // with Start or B this frame must not press here as well.
+        if (previous != g_inv.screen_id) return;
+        if (!controller_mode(g_inv.mode_instance, g_inv.mode_active)) return;
+        Object *players = invoke(method(g_inv.re_input, "get_players", 0), nullptr);
+        Object *player = players ? invoke(method(g_inv.player_helper, "GetPlayer", 1, {"System.String"}), players,
+                                          {g_inv.player_name})
+                                 : nullptr;
+        if (!player) return;
+        bool options = g_inv.screen == Screen::Options;
+        bool start = options && pressed(player, g_inv.open_menus);
+        bool back = !options && pressed(player, g_inv.cancel);
+        if (!start && !back) return;
+        Screen kind = Screen::None;
+        Object *screen = screen_of(selected, kind);
+        if (!screen || kind != g_inv.screen) return;
+        if (back) {
+            // Shown only where going back is possible (not in plain dialogue choices).
+            bool move = kind == Screen::Move;
+            Object *button = button_of(field_object(screen, move ? g_inv.cancel_button : g_inv.back_button));
+            if (button) press(button, move ? "B on Move: Cancel" : "B on a choice: Back");
+            return;
+        }
+        std::vector<std::string> names;
+        std::vector<Object *> buttons;
+        options_of(screen, names, buttons);
+        std::string all;
+        for (const std::string &n : names) all += (all.empty() ? "'" : ", '") + n + "'";
+        if (all != g_inv.logged_options) {
+            g_inv.logged_options = all;
+            g_log.write(Level::Debug, "investigation: options " + (all.empty() ? std::string("none") : all));
+        }
+        int i = nav::shortcut_target(names, "Menus");
+        if (i >= 0) press(buttons[static_cast<size_t>(i)], "Start: Menus");
+    } catch (const std::exception &e) {
+        // Only the shortcuts stop; the directional navigation stays.
+        g_inv.ready = false;
+        g_log.write(Level::Error, std::string("investigation shortcuts stopped: ") + e.what());
+    }
+}
+
+// Resolves what the shortcuts use; without it they stay off (logged) and the
+// rest of the navigation is unaffected.
+void install_investigation() {
+    Investigation &v = g_inv;
+    auto unavailable = [](const std::string &reason) {
+        g_log.write(Level::Warn, "investigation shortcuts unavailable: " + reason);
+    };
+    v.button = g_classes->comp[static_cast<int>(Comp::Button)];
+    Class *list = g_classes->comp[static_cast<int>(Comp::OptionButtonList)];
+    Class *move = g_classes->comp[static_cast<int>(Comp::MoveLocationMenu)];
+    Class *choice = g_classes->comp[static_cast<int>(Comp::BasicDialogueChoice)];
+    Class *option = engine::find_class("Courtroom", "OptionButton");
+    Class *mode = engine::find_class("UIBase", "ControllerModeHandler");
+    v.re_input = engine::find_class("Rewired", "ReInput");
+    v.player = engine::find_class("Rewired", "Player");
+    v.time = engine::find_class("UnityEngine", "Time");
+    if (!v.button || !list || !move || !choice || !option || !mode || !v.re_input || !v.player || !v.time) {
+        unavailable("a game, Unity or Rewired class is missing");
+        return;
+    }
+    const MethodInfo *get_players = engine::find_method(v.re_input, "get_players", 0);
+    if (!get_players) {
+        unavailable("ReInput.players is missing");
+        return;
+    }
+    const il2cpp::Type *type = il2cpp::il2cpp_method_get_return_type(get_players);
+    v.player_helper = type ? il2cpp::il2cpp_class_from_type(type) : nullptr;
+    auto field = [](Class *k, const char *name) { return il2cpp::il2cpp_class_get_field_from_name(k, name); };
+    v.option_buttons = field(list, "optionButtons");
+    v.option_name = field(option, "optionName");
+    v.option_object = field(option, "gameObj");
+    v.cancel_button = field(move, "cancelButton");
+    v.back_button = field(choice, "backButton");
+    v.mode_instance = field(mode, "instance");
+    v.mode_active = field(mode, "controllerActive");
+    bool mode_ok = v.mode_active && (is_static(v.mode_active) || (v.mode_instance && is_static(v.mode_instance)));
+    if (!v.option_buttons || !v.option_name || !v.cancel_button || !v.back_button || !mode_ok) {
+        unavailable("a field the shortcuts read is missing");
+        return;
+    }
+    if (!v.player_helper || !engine::find_method(v.player_helper, "GetPlayer", 1, {"System.String"}) ||
+        !engine::find_method(v.player, "GetButtonDown", 1, {"System.String"}) ||
+        !engine::find_method(v.button, "OnSubmit", 1) || !engine::find_method(v.time, "get_frameCount", 0)) {
+        unavailable("a method the shortcuts call is missing");
+        return;
+    }
+    v.player_name = pinned_string("Player0");
+    v.open_menus = pinned_string("Open Menus");
+    v.cancel = pinned_string("Cancel");
+    v.ready = true;
+    g_log.write(Level::Debug, "investigation shortcuts ready");
 }
 
 // --- config file (written by the in-game settings tab) ---------------------------

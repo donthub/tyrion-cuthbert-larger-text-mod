@@ -79,6 +79,26 @@ Loading sequence:
   `Navigation` struct's `m_Mode`/`m_WrapAround` are read from the boxed copy with
   `il2cpp_field_get_value`. Redirects are logged at debug level. Reported as
   `gamepad_navigation` (`[features] gamepad_navigation`, *Navigation* in the Mod tab).
+- **Investigation shortcuts (FR-UI-51a).** The investigation choice (Examine, Talk, Move,
+  Present, Menus) is a `Courtroom.OptionButtonList` (`optionButtons`: `Courtroom.OptionButton`,
+  name in `optionName`, object in `gameObj`). The Talk topics ("Conversations") are a
+  `VisualNovel.BasicDialogueChoice` ("Dialogue Options" prefab, `VisualNovel.BasicDialogueButton`
+  entries) with a `backButton`, which is shown only where the game offers *Back* (not in plain
+  dialogue choices). The Move screen is a `VisualNovel.MoveLocationMenu` with a `cancelButton`.
+  None of them polls Start or B; in dialogue, `VisualNovel.DialogueToolbar` polls `"Open Menus"`
+  (`MENU_INPUT`). A frame tick (part of `gamepad_navigation`) runs once per Unity frame
+  (`Time.frameCount`; the canvas callback can fire several times per frame). It finds the
+  screen at or above the EventSystem selection (re-walked only when the selection changes)
+  and, when the selection was on the same screen in the previous frame (so a press that
+  closed a menu on top doesn't act again) and in controller mode, queries
+  `Rewired.ReInput.players.GetPlayer("Player0").GetButtonDown`: on the option list
+  `"Open Menus"` presses the one option named `Menus` (case-insensitive, rich-text tags
+  ignored; none or several → nothing; `nav::shortcut_target`), on the other two `"Cancel"`
+  presses the active `backButton` / `cancelButton`. Presses use `Button.OnSubmit(null)`, i.e.
+  as A would, and run right after the frame callback, outside `guarded`, so the hooks the
+  game reaches while opening the menu still run. The option names are logged at debug level
+  when they change. Missing classes or members disable only the shortcuts (a warning), not
+  the navigation.
 - **Save/Load menu (FR-UI-47 … FR-UI-50).** Each slot is a `VisualNovel.SaveMenuButton`
   (`Courtroom.CourtSaveMenuButton` in this build) below `Container/Viewport/Content`, with
   the TMP texts `Container/File Name` (the game writes `Save #N`) and `Container/Date`
