@@ -10,6 +10,7 @@
 #include "../src/core/framework.h"
 #include "../src/core/layout.h"
 #include "../src/core/mod_settings.h"
+#include "../src/core/psych.h"
 #include "../src/core/skip.h"
 #include "../src/core/navigation.h"
 #include "fake_ui.h"
@@ -1088,6 +1089,16 @@ TEST(global_feature_reporting) {
     skip_rt.report_disabled();
     CHECK(!skip_rt.global_enabled("skip_seen"));
     CHECK(skip_log.has("FEATURE skip_seen disabled"));
+    // The profile bar fix: on by default, off with the Game Fixes switch.
+    CHECK(rt.global_enabled("psych_profile"));
+    Settings no_fixes = settings();
+    no_fixes.features["game_fixes"] = false;
+    MemLog fixes_log;
+    Runtime fixes_rt(no_fixes, fixes_log);
+    fixes_rt.report_disabled();
+    CHECK(!fixes_rt.global_enabled("psych_profile"));
+    CHECK(fixes_log.has("FEATURE psych_profile disabled"));
+    CHECK(fixes_rt.global_enabled("skip_seen"));
 }
 
 TEST(config_autoplay_delay) {
@@ -1295,7 +1306,7 @@ TEST(settings_tab_added_after_workshop_once) {
     CHECK(ui.find(tmpl, "Tab Header") && ui.N(ui.find(tmpl, "Tab Header"))->text == "Mod");
     CHECK(!ui.N(ui.find(tmpl, "Tab Header"))->comps.count(Comp::LocalizedText));
     CHECK(ui.child_count(tmpl) == 7);
-    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 5")) == 1);
+    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 5")) == 2);
     Node *delay = ui.N(ui.find(tmpl, "LTM Row 4/LTM autoplay_delay"));
     CHECK(delay && ui.N(ui.find(delay, "Title"))->text == "Autoplay Delay");
     Node *sizing = ui.N(ui.find(tmpl, "LTM Row 2/LTM sizing"));
@@ -1305,7 +1316,7 @@ TEST(settings_tab_added_after_workshop_once) {
                              "LTM Row 4/LTM text_log", "LTM Row 5/LTM visibility"})
         CHECK(ui.find(tmpl, left) && ui.sibling_index(ui.find(tmpl, left)) == 0);
     for (const char *right : {"LTM Row 1/LTM pause_when_unfocused", "LTM Row 2/LTM scale", "LTM Row 3/LTM opacity",
-                              "LTM Row 4/LTM autoplay_delay"})
+                              "LTM Row 4/LTM autoplay_delay", "LTM Row 5/LTM game_fixes"})
         CHECK(ui.find(tmpl, right) && ui.sibling_index(ui.find(tmpl, right)) == 1);
     Node *text_log = ui.N(ui.find(tmpl, "LTM Row 4/LTM text_log"));
     CHECK(text_log && ui.N(ui.find(text_log, "Title"))->text == "Text Log");
@@ -1314,6 +1325,8 @@ TEST(settings_tab_added_after_workshop_once) {
     CHECK(navigation && ui.N(ui.find(navigation, "Title"))->text == "Navigation");
     Node *visibility = ui.N(ui.find(tmpl, "LTM Row 5/LTM visibility"));
     CHECK(visibility && ui.N(ui.find(visibility, "Title"))->text == "Visibility");
+    Node *fixes = ui.N(ui.find(tmpl, "LTM Row 5/LTM game_fixes"));
+    CHECK(fixes && ui.N(ui.find(fixes, "Title"))->text == "Game Fixes");
     CHECK(ui.find(tmpl, "LTM Note") == nullptr);
     Node *description = ui.N(ui.find(tmpl, "LTM Description"));
     CHECK(description && description->text.empty());
@@ -1740,6 +1753,97 @@ TEST(save_menu_switch_and_mismatch) {
         rt.on_frame(ui);
         CHECK(save_text(ui, menu, 0, "File Name")->text == "Save #1");
     }
+}
+
+// --- psychological profile bar after Move -----------------------------------------
+
+TEST(psych_restores_the_bar_after_a_return) {
+    psych::Tracker t;
+    CHECK(t.check(false).empty());  // nothing before any Move
+    t.travel("Beatrice's Room");
+    t.loaded("Laefe");              // the arrival dialogue shows the bar
+    CHECK(t.check(true).empty());   // shown: nothing to do
+    t.travel("Study");
+    CHECK(t.check(false).empty());  // the Study never had a bar
+    t.travel("Beatrice's Room");
+    CHECK(t.pending());
+    CHECK(t.check(false) == "Laefe");
+    CHECK(!t.pending());
+    CHECK(t.check(false).empty());  // once per return
+    t.travel("Study");
+    t.travel("Beatrice's Room");
+    CHECK(t.check(true).empty());   // the story showed a bar itself
+    t.travel("Study");
+    t.travel("Beatrice's Room");
+    CHECK(t.check(false) == "Laefe");  // still remembered
+}
+
+TEST(psych_forgets_cleared_locations_and_loaded_games) {
+    psych::Tracker t;
+    t.loaded("Laefe");  // before any Move: the location is unknown
+    t.travel("Hall");
+    t.travel("Room");
+    t.loaded("Laefe");
+    t.cleared();        // the story removed the bar or showed another one
+    t.travel("Hall");
+    t.travel("Room");
+    CHECK(t.check(false).empty());
+    t.loaded("Laefe");
+    t.loaded("Mira");   // the latest profile counts
+    t.travel("Hall");
+    t.travel("Room");
+    CHECK(t.check(false) == "Mira");
+    t.travel("Hall");
+    t.reset();          // a game was loaded
+    CHECK(!t.pending());
+    t.travel("Room");
+    CHECK(t.check(false).empty());
+    t.travel("");       // an unknown location is never checked
+    CHECK(!t.pending());
+}
+
+TEST(psych_restores_the_bar_of_a_loaded_save) {
+    psych::Tracker t;
+    t.travel("Study");
+    t.loaded("Mira");
+    t.restore("Beatrice's Room", "Laefe");  // a save made there with the bar shown
+    CHECK(t.location() == "Beatrice's Room" && t.here() == "Laefe");
+    CHECK(t.pending());
+    CHECK(t.check(false) == "Laefe");
+    t.travel("Study");                     // the Study's bar was from before the load
+    CHECK(t.check(false).empty());
+    t.travel("Beatrice's Room");
+    CHECK(t.check(false) == "Laefe");      // the Move fix works after loading
+    t.travel("Study");
+    CHECK(t.here().empty());
+}
+
+TEST(psych_saved_bars_file) {
+    const std::string T(1, char(9)), N(1, char(10)), R(1, char(13));
+    psych::SavedBars b;
+    b.load("k1" + T + "Laefe" + T + "Room" + N + "bad line" + N + "k2" + T + "Mira" + R + N + "k3" + T + "Mira" + T +
+           "Hall" + R + N + "k1" + T + "Laefe" + T + "Study" + N + "k4" + T + "X" + T + "Y");
+    CHECK(b.size() == 2);  // the malformed and unfinished lines are ignored
+    CHECK(b.find("k1") && b.find("k1")->location == "Study");  // the last line counts
+    CHECK(b.find("k3") && b.find("k3")->profile == "Mira" && b.find("k3")->location == "Hall");
+    CHECK(!b.find("k4") && !b.find("k2"));
+    CHECK(b.add("k3", {"Mira", "Hall"}).empty());  // known
+    CHECK(b.add("k5", {"Laefe", "Room"}) == "k5" + T + "Laefe" + T + "Room" + N);
+    CHECK(b.add("k6", {"La" + T + "efe", "Room"}).empty());  // would break the line
+    CHECK(b.add("", {"Laefe", "Room"}).empty());
+    psych::SavedBars again;
+    again.load("k5" + T + "Laefe" + T + "Room" + N);
+    CHECK(again.find("k5") && again.find("k5")->profile == "Laefe");
+}
+
+TEST(psych_save_keys) {
+    const char16_t a[] = u"{\"location\":\"Room\"}";
+    const char16_t b[] = u"{\"location\":\"Roon\"}";
+    std::string ka = psych::save_key(a, sizeof(a) / 2 - 1);
+    CHECK(ka.size() == 16);
+    CHECK(ka == psych::save_key(a, sizeof(a) / 2 - 1));
+    CHECK(ka != psych::save_key(b, sizeof(b) / 2 - 1));
+    CHECK(psych::save_key(nullptr, 0) == "cbf29ce484222325");  // FNV-1a offset basis
 }
 
 int main() {

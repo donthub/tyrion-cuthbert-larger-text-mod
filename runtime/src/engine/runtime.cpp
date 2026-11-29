@@ -21,6 +21,7 @@
 #include "../core/config.h"
 #include "../core/framework.h"
 #include "../core/navigation.h"
+#include "../core/psych.h"
 #include "../core/skip.h"
 #include "il2cpp_api.h"
 #include "unity.h"
@@ -709,6 +710,7 @@ void log_versions() {
 void evidence_frame();
 void investigation_frame();
 void deduction_frame();
+void psych_frame();
 
 void on_frame(Object *) {
     ++g_frames;
@@ -722,6 +724,7 @@ void on_frame(Object *) {
     evidence_frame();
     investigation_frame();
     deduction_frame();
+    psych_frame();
     if (g_commands && g_frames % 30 == 0) poll_commands();
 }
 
@@ -2078,6 +2081,335 @@ void install_skip_seen() {
     g_runtime->global_applied(kSkipSeen);
 }
 
+// --- psychological profile bar after Move and loading (FR-UI-56) ---------------------
+// A game bug: in investigations the story shows a person's profile bar with the
+// static Yarn command VisualNovel.ProgressBars.LoadPsychProfileBar(profile), in
+// the dialogue on first arriving at a location. MoveLocationMenu.Travel destroys
+// the bar (VisualNovel.VNProgressBar) without UnloadProgressBar, and on
+// returning the story doesn't load it again, which can block progress. The
+// tracker (core/psych) remembers the profile per location (the name of
+// MoveLocationMenu.locations[index] moved to last); once the investigation
+// choice has the focus after a return and no bar is shown, the same command
+// runs again, as a coroutine of GameStateHandler. The story's own
+// UnloadProgressBar, LoadInsightBar and LoadProgressBar clear the location;
+// starting or loading a game (GameStateHandler.StartFreshYarnProject,
+// LoadYarnProject) forgets everything.
+//
+// Saves have no place for this bar (GameState.ProgressBarType knows only None
+// and Insight), so loading a save made while it was shown loses it too. A save's
+// text passes through SaveHandler.SaveToSlot(slot, text) and, when it is loaded,
+// CourtGameStateHandler.LoadState(text): saves made with the bar shown are
+// recorded by the key of their text in psych_saves.txt (core/psych SavedBars);
+// loading one restores the tracker to that location and bar, which is then shown
+// again like after a return. The save files themselves are never touched.
+//
+// The game's commands are static, so their own detours are installed here
+// rather than through hook().
+
+struct PsychFix {
+    psych::Tracker tracker;
+    psych::SavedBars saves;
+    std::wstring file;  // psych_saves.txt
+    // The save loaded last and its frame: a reset by the load itself keeps it.
+    psych::SavedBar loaded_save;
+    uint64_t loaded_frame = 0;
+    Class *bar = nullptr, *state = nullptr;
+    il2cpp::FieldInfo *locations = nullptr, *state_instance = nullptr;
+    const MethodInfo *load = nullptr, *start_coroutine = nullptr, *find_first = nullptr, *get_name = nullptr,
+                     *display_name = nullptr;
+    void *load_original = nullptr, *insight_original = nullptr, *progress_original = nullptr,
+         *unload_original = nullptr, *travel_original = nullptr, *project_original = nullptr,
+         *fresh_original = nullptr, *save_original = nullptr, *load_state_original = nullptr;
+    bool ready = false;
+};
+PsychFix g_psych;
+
+// Runs a tracker update from a detour; no error reaches the game.
+template <typename F>
+void psych_note(F &&f) {
+    if (!g_psych.ready || !g_runtime || !g_runtime->global_enabled(kPsychProfile)) return;
+    try {
+        f();
+    } catch (const std::exception &e) {
+        g_log.write(Level::Warn, std::string("psych_profile: ") + e.what());
+    } catch (...) {
+    }
+}
+
+// The name of the location `index` of a Move menu; "#index" without one.
+std::string location_name(Object *menu, int32_t index) {
+    std::vector<Object *> all = elements(field_object(menu, g_psych.locations));
+    Object *bg = index >= 0 && static_cast<size_t>(index) < all.size() ? all[static_cast<size_t>(index)] : nullptr;
+    std::string name;
+    if (bg && engine::is_a(bg, g_classes->Object))
+        name = engine::to_utf8(reinterpret_cast<String *>(invoke(g_psych.get_name, bg)));
+    if (name.empty() && bg && g_psych.display_name)
+        name = engine::to_utf8(reinterpret_cast<String *>(invoke(g_psych.display_name, bg)));
+    return name.empty() ? "#" + std::to_string(index) : name;
+}
+
+bool bar_shown() { return invoke(g_psych.find_first, nullptr, {engine::type_object(g_psych.bar)}) != nullptr; }
+
+std::string text_key(String *text) {
+    return text ? psych::save_key(il2cpp::il2cpp_string_chars(text), static_cast<size_t>(il2cpp::il2cpp_string_length(text)))
+                : "";
+}
+
+Object *psych_load(String *profile, const MethodInfo *mi) {
+    psych_note([&] {
+        g_psych.tracker.loaded(engine::to_utf8(profile));
+        g_log.write(Level::Debug, "psych_profile: '" + engine::to_utf8(profile) + "' shown at '" +
+                                      g_psych.tracker.location() + "'");
+    });
+    return reinterpret_cast<Object *(*)(String *, const MethodInfo *)>(g_psych.load_original)(profile, mi);
+}
+
+void psych_cleared(const char *what) {
+    psych_note([&] {
+        g_psych.tracker.cleared();
+        g_log.write(Level::Debug, std::string("psych_profile: ") + what + " at '" + g_psych.tracker.location() + "'");
+    });
+}
+
+Object *psych_insight(String *a, const MethodInfo *mi) {
+    psych_cleared("insight bar");
+    return reinterpret_cast<Object *(*)(String *, const MethodInfo *)>(g_psych.insight_original)(a, mi);
+}
+
+Object *psych_progress(String *a, String *b, const MethodInfo *mi) {
+    psych_cleared("progress bar");
+    return reinterpret_cast<Object *(*)(String *, String *, const MethodInfo *)>(g_psych.progress_original)(a, b, mi);
+}
+
+void psych_unload(const MethodInfo *mi) {
+    psych_cleared("bar unloaded");
+    reinterpret_cast<void (*)(const MethodInfo *)>(g_psych.unload_original)(mi);
+}
+
+void psych_travel(Object *self, int32_t index, const MethodInfo *mi) {
+    psych_note([&] {
+        g_psych.tracker.travel(location_name(self, index));
+        g_log.write(Level::Debug, "psych_profile: moving to '" + g_psych.tracker.location() + "'");
+    });
+    reinterpret_cast<void (*)(Object *, int32_t, const MethodInfo *)>(g_psych.travel_original)(self, index, mi);
+}
+
+void psych_reset() {
+    psych_note([] {
+        PsychFix &p = g_psych;
+        // Loading a save resets the game state after LoadState: keep what it restored.
+        if (!p.loaded_save.profile.empty() && g_frames - p.loaded_frame < 600) {
+            p.tracker.restore(p.loaded_save.location, p.loaded_save.profile);
+            g_log.write(Level::Debug, "psych_profile: game reset, the loaded save's bar is kept");
+            return;
+        }
+        p.tracker.reset();
+        g_log.write(Level::Debug, "psych_profile: game loaded, locations forgotten");
+    });
+}
+
+Object *psych_project(Object *self, String *name, const MethodInfo *mi) {
+    psych_reset();
+    return reinterpret_cast<Object *(*)(Object *, String *, const MethodInfo *)>(g_psych.project_original)(self, name, mi);
+}
+
+Object *psych_fresh(Object *self, String *name, float fade, const MethodInfo *mi) {
+    psych_note([] { g_psych.loaded_save = {}; });  // a new game: no save
+    psych_reset();
+    return reinterpret_cast<Object *(*)(Object *, String *, float, const MethodInfo *)>(g_psych.fresh_original)(
+        self, name, fade, mi);
+}
+
+// A save is written: remembered when the bar is shown.
+Object *psych_save(Object *self, int32_t slot, String *text, const MethodInfo *mi) {
+    psych_note([&] {
+        PsychFix &p = g_psych;
+        std::string profile = p.tracker.here();
+        std::string key = text_key(text);
+        bool shown = !profile.empty() && bar_shown();
+        g_log.write(Level::Debug, "psych_profile: saving slot " + std::to_string(slot) + " (" + key + ")" +
+                                      (shown ? " with the bar of '" + profile + "'" : ""));
+        if (!shown) return;
+        std::string line = p.saves.add(key, {profile, p.tracker.location()});
+        if (line.empty()) return;
+        FILE *f = _wfopen(p.file.c_str(), L"ab");
+        bool ok = f && std::fwrite(line.data(), 1, line.size(), f) == line.size();
+        if (f) ok = std::fclose(f) == 0 && ok;
+        if (!ok) g_log.write(Level::Warn, "psych_profile: psych_saves.txt could not be written");
+    });
+    return reinterpret_cast<Object *(*)(Object *, int32_t, String *, const MethodInfo *)>(g_psych.save_original)(
+        self, slot, text, mi);
+}
+
+// A save is loaded: its bar, if it was made with one, comes back.
+Object *psych_load_state(Object *self, String *text, const MethodInfo *mi) {
+    psych_note([&] {
+        PsychFix &p = g_psych;
+        std::string key = text_key(text);
+        const psych::SavedBar *bar = p.saves.find(key);
+        g_log.write(Level::Debug, "psych_profile: loading a save (" + key + ")");
+        p.loaded_save = bar ? *bar : psych::SavedBar{};
+        p.loaded_frame = g_frames;
+        if (!bar) {
+            p.tracker.reset();
+            return;
+        }
+        p.tracker.restore(bar->location, bar->profile);
+        g_log.write(Level::Info, "psych_profile: the save was made with the profile bar of '" + bar->profile +
+                                     "' at '" + bar->location + "'");
+    });
+    return reinterpret_cast<Object *(*)(Object *, String *, const MethodInfo *)>(g_psych.load_state_original)(self, text,
+                                                                                                             mi);
+}
+
+// Once per arrival or load: the remembered bar, when the investigation choice
+// has the focus (any arrival dialogue is over) and no bar is shown.
+void psych_frame() {
+    if (!g_psych.ready || !g_psych.tracker.pending() || !g_runtime->global_enabled(kPsychProfile)) return;
+    try {
+        Handle selected = g_ui->selected();
+        if (!selected || !g_ui->active_in_hierarchy(selected) || !g_ui->enclosing(selected, Comp::OptionButtonList))
+            return;
+        std::string location = g_psych.tracker.location();
+        std::string profile = g_psych.tracker.check(bar_shown());
+        if (profile.empty()) return;
+        Object *state = nullptr;
+        il2cpp::il2cpp_field_static_get_value(g_psych.state_instance, &state);
+        if (!state || !g_ui->alive(state)) throw Mismatch("no GameStateHandler to run the bar on");
+        g_log.write(Level::Info, "psych_profile: the profile bar of '" + profile + "' at '" + location +
+                                     "' is missing; showing it again");
+        il2cpp::GCHandle h = il2cpp::il2cpp_gchandle_new(state, false);
+        // Outside the hook: the command runs game code (and the load detour).
+        g_deferred.push_back([h, profile] {
+            Object *host = il2cpp::il2cpp_gchandle_get_target(h);
+            il2cpp::il2cpp_gchandle_free(h);
+            if (!host) return;
+            try {
+                Object *routine = invoke(g_psych.load, nullptr, {engine::to_string(profile)});
+                if (!routine) throw Mismatch("LoadPsychProfileBar returned no coroutine");
+                invoke(g_psych.start_coroutine, host, {routine});
+            } catch (const std::exception &e) {
+                g_runtime->global_failed(kPsychProfile, std::string("could not show the bar again: ") + e.what());
+            }
+        });
+    } catch (const std::exception &e) {
+        g_runtime->global_failed(kPsychProfile, e.what());
+    }
+}
+
+// The return type's name of `m`.
+std::string return_type(const MethodInfo *m) {
+    char *n = il2cpp::il2cpp_type_get_name(il2cpp::il2cpp_method_get_return_type(m));
+    std::string s = n ? n : "";
+    if (n) il2cpp::il2cpp_free(n);
+    return s;
+}
+
+// Whether a detour returning a pointer passes the result of `m` through
+// unchanged: results in the integer register (void, bool, int, references),
+// not floats or structs.
+bool in_integer_register(const MethodInfo *m) {
+    std::string ret = return_type(m);
+    if (ret == "System.Void" || ret == "System.Boolean" || ret == "System.Int32") return true;
+    Class *k = il2cpp::il2cpp_class_from_type(il2cpp::il2cpp_method_get_return_type(m));
+    return k && !il2cpp::il2cpp_class_is_valuetype(k);
+}
+
+// Installs a detour on `m` (returning `ret`, or with `ret` null any result
+// passed in the integer register); false (with the reason) otherwise.
+bool detour(const MethodInfo *m, const char *where, const char *ret, void *replacement, void **original,
+            std::string &reason) {
+    if (!m) {
+        reason = std::string(where) + " not found";
+        return false;
+    }
+    if (ret ? return_type(m) != ret : !in_integer_register(m)) {
+        reason = std::string(where) + " returns " + return_type(m);
+        return false;
+    }
+    void *target = engine::method_pointer(m);
+    for (int i = 0; target && i < g_slot_count; ++i) {
+        if (g_slots[i].target == target) {
+            reason = std::string(where) + " shares its code with a hooked method";
+            return false;
+        }
+    }
+    MH_STATUS st = target ? MH_CreateHook(target, replacement, original) : MH_ERROR_NOT_EXECUTABLE;
+    if (st == MH_OK) st = MH_EnableHook(target);
+    if (st != MH_OK) {
+        reason = std::string(where) + ": MinHook: " + MH_StatusToString(st);
+        return false;
+    }
+    return true;
+}
+
+void install_psych_profile() {
+    if (!g_runtime->global_enabled(kPsychProfile)) return;
+    auto fail = [](const std::string &reason) { g_runtime->global_failed(kPsychProfile, reason); };
+    PsychFix &p = g_psych;
+    Class *bars = engine::find_class("VisualNovel", "ProgressBars");
+    Class *move = g_classes->comp[static_cast<int>(Comp::MoveLocationMenu)];
+    Class *behaviour = engine::find_class("UnityEngine", "MonoBehaviour");
+    p.bar = engine::find_class("VisualNovel", "VNProgressBar");
+    p.state = engine::find_class("VisualNovel", "GameStateHandler");
+    Class *background = engine::find_class("VisualNovel", "Background");
+    if (!bars || !move || !behaviour || !p.bar || !p.state || !background || !g_classes->comp[static_cast<int>(Comp::OptionButtonList)])
+        return fail("a game or Unity class is missing");
+    p.locations = il2cpp::il2cpp_class_get_field_from_name(move, "locations");
+    p.state_instance = il2cpp::il2cpp_class_get_field_from_name(p.state, "instance");
+    if (!p.locations || !p.state_instance || !is_static(p.state_instance)) return fail("a field the fix reads is missing");
+    p.load = engine::find_method(bars, "LoadPsychProfileBar", 1, {"System.String"});
+    p.start_coroutine = engine::find_method(behaviour, "StartCoroutine", 1, {"System.Collections.IEnumerator"});
+    p.find_first = engine::find_method(g_classes->Object, "FindFirstObjectByType", 1, {"System.Type"});
+    p.get_name = engine::find_method(g_classes->Object, "get_name", 0);
+    p.display_name = engine::find_method(background, "GetDisplayName", 0);
+    if (!p.load || !p.start_coroutine || !p.find_first || !p.get_name) return fail("a method the fix calls is missing");
+    const char *enumerator = "System.Collections.IEnumerator";
+    std::string reason;
+    bool ok = detour(p.load, "ProgressBars.LoadPsychProfileBar", enumerator, reinterpret_cast<void *>(&psych_load),
+                     &p.load_original, reason) &&
+              detour(engine::find_method(bars, "LoadInsightBar", 1, {"System.String"}), "ProgressBars.LoadInsightBar",
+                     enumerator, reinterpret_cast<void *>(&psych_insight), &p.insight_original, reason) &&
+              detour(engine::find_method(bars, "LoadProgressBar", 2, {"System.String", "System.String"}),
+                     "ProgressBars.LoadProgressBar", enumerator, reinterpret_cast<void *>(&psych_progress),
+                     &p.progress_original, reason) &&
+              detour(engine::find_method(bars, "UnloadProgressBar", 0), "ProgressBars.UnloadProgressBar", "System.Void",
+                     reinterpret_cast<void *>(&psych_unload), &p.unload_original, reason) &&
+              detour(engine::find_method(move, "Travel", 1, {"System.Int32"}), "MoveLocationMenu.Travel", "System.Void",
+                     reinterpret_cast<void *>(&psych_travel), &p.travel_original, reason);
+    if (!ok) {
+        // Detours installed so far stay harmless: the tracker is never ready.
+        return fail(reason);
+    }
+    // Starting or loading a game forgets the locations; without these, a
+    // location keeps its bar for the rest of the session (logged, the fix stays on).
+    if (!detour(engine::find_method(p.state, "LoadYarnProject", 1, {"System.String"}), "GameStateHandler.LoadYarnProject",
+                nullptr, reinterpret_cast<void *>(&psych_project), &p.project_original, reason))
+        g_log.write(Level::Warn, "psych_profile: " + reason);
+    if (!detour(engine::find_method(p.state, "StartFreshYarnProject", 2, {"System.String", "System.Single"}),
+                "GameStateHandler.StartFreshYarnProject", nullptr, reinterpret_cast<void *>(&psych_fresh),
+                &p.fresh_original, reason))
+        g_log.write(Level::Warn, "psych_profile: " + reason);
+    // Saves made with the bar shown (logged when unavailable: then only Move is fixed).
+    std::string text;
+    if (GetFileAttributesW(p.file.c_str()) != INVALID_FILE_ATTRIBUTES && !read_file(p.file, text))
+        g_log.write(Level::Warn, "psych_profile: psych_saves.txt could not be read");
+    p.saves.load(text);
+    Class *saver = engine::find_class("VisualNovel", "SaveHandler");
+    Class *court = engine::find_class("Courtroom", "CourtGameStateHandler");
+    bool saves = saver && court &&
+                 detour(engine::find_method(saver, "SaveToSlot", 2, {"System.Int32", "System.String"}),
+                        "SaveHandler.SaveToSlot", nullptr, reinterpret_cast<void *>(&psych_save), &p.save_original,
+                        reason) &&
+                 detour(engine::find_method(court, "LoadState", 1, {"System.String"}),
+                        "CourtGameStateHandler.LoadState", nullptr, reinterpret_cast<void *>(&psych_load_state),
+                        &p.load_state_original, reason);
+    if (!saves) g_log.write(Level::Warn, "psych_profile: saves keep no bar: " + (saver && court ? reason : std::string("a save class is missing")));
+    else g_log.write(Level::Debug, "psych_profile: " + std::to_string(p.saves.size()) + " saves with a bar known");
+    p.ready = true;
+    g_runtime->global_applied(kPsychProfile);
+}
+
 // `all` = false: only the settings tab (master switch off).
 void install(bool all) {
     g_classes = std::make_unique<engine::UnityClasses>();
@@ -2142,6 +2474,7 @@ void install(bool all) {
     if (all) install_evidence_buttons();
     if (all) install_autoplay_delay();
     if (all) install_skip_seen();
+    if (all) install_psych_profile();
     for (int t = 0; t < kTargetCount; ++t) {
         if (!hooked[t]) g_runtime->target_unavailable(static_cast<Target>(t), "no hook point: " + reasons[t]);
     }
@@ -2267,6 +2600,7 @@ void runtime_start(void *self_module, void *game_assembly) {
     g_runtime = std::make_unique<Runtime>(s, g_log);
     g_store = std::make_unique<FileStore>(mod_dir + L"\\config.ini");
     g_skip.file = mod_dir + L"\\seen_lines.txt";
+    g_psych.file = mod_dir + L"\\psych_saves.txt";
     g_runtime->set_config_store(g_store.get());
     if (!s.enabled) {
         // FR-RT-10: only the Mod tab in the Settings menu, so the mod can be

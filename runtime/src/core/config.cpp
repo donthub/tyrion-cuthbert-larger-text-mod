@@ -11,8 +11,8 @@
 
 namespace ltm {
 
-const char *const kFeatureKeys[5] = {
-    "sizing", "text_log", "pause_when_unfocused", "navigation", "visibility",
+const char *const kFeatureKeys[6] = {
+    "sizing", "text_log", "pause_when_unfocused", "navigation", "visibility", "game_fixes",
 };
 
 const LegacyFeature kLegacyFeatures[9] = {

@@ -68,7 +68,8 @@ class ParseConfigTests(unittest.TestCase):
         settings, warnings = ltm.parse_config(text)
         self.assertEqual(warnings, [])
         self.assertEqual(settings["features"], {"sizing": False, "text_log": False, "pause_when_unfocused": True,
-                                                "navigation": True, "visibility": False})
+                                                "navigation": True, "visibility": False,
+                                                "game_fixes": True})
         settings, _ = ltm.parse_config("[features]\nsizing = true\ncross_examination = false\n")
         self.assertFalse(settings["features"]["sizing"])
         settings, _ = ltm.parse_config("[features]\nsizing = false\nsizing = true\n")

@@ -36,6 +36,7 @@ class UninstallTests(ToolTestCase):
     def test_seen_lines_are_removed_with_an_older_manifest(self):
         self.install(self.game)
         write(os.path.join(self.mod, "seen_lines.txt"), "Case1|line:0a1b\n")
+        write(os.path.join(self.mod, "psych_saves.txt"), "0123456789abcdef\tLaefe\tRoom\n")
         manifest_path = os.path.join(self.mod, "manifest.json")
         manifest = json.loads(read(manifest_path))
         manifest["generated"] = [MOD + "/runtime.log", MOD + "/runtime.log.1"]  # written by 2.0.0

@@ -215,6 +215,31 @@ Loading sequence:
   the box is checked with `UnityEngine.Object`'s bool conversion; an error in a frame skips
   only that frame (logged once per message), never the feature. A box whose button can't be
   added is remembered and only loses the button. Reported as `skip_seen` (`[features] text_log`).
+- **Psychological profile bar after Move (FR-UI-56), a game bug.** The story shows the bar
+  with the static Yarn command `VisualNovel.ProgressBars.LoadPsychProfileBar(profile)`
+  (an `IEnumerator`), in the dialogue on first arriving at a location; the bar is a
+  `VisualNovel.VNProgressBar` (GUI `Progress Bar`). `MoveLocationMenu.Travel(index)`
+  destroys it without `UnloadProgressBar`, and the story doesn't load it again on
+  returning (traced in game: Laefe Frega, Beatrice's Room → Study → Beatrice's Room).
+  `GameStateHandler.progressBar`/`progressBarParams` stay empty while the bar is shown,
+  so the game's own state can't restore it. The commands are static, so the fix installs
+  its own MinHook detours on `LoadPsychProfileBar`, `LoadInsightBar`, `LoadProgressBar`,
+  `UnloadProgressBar`, `MoveLocationMenu.Travel` and, to forget on loading or starting a
+  game, `GameStateHandler.LoadYarnProject`/`StartFreshYarnProject` (these two are
+  optional: logged when missing). `core/psych` remembers the profile per location (the
+  name of `MoveLocationMenu.locations[index]`, the location moved to last). After a
+  return, once the selection is in the investigation choice (`OptionButtonList`) and no
+  `VNProgressBar` exists, the command runs again as a coroutine of
+  `GameStateHandler.instance`, from the frame tick's deferred actions; checked once per
+  arrival. Saves: `GameState.ProgressBarType` has only `None = 0` and `Insight = 1`, so the
+  game can't save this bar. The save's text passes through `SaveHandler.SaveToSlot(slot,
+  text)` and, on loading, `CourtGameStateHandler.LoadState(text)`; a save written while the
+  bar is shown is appended to `psych_saves.txt` (`key<TAB>profile<TAB>location`, the key a
+  64-bit FNV-1a hash of the UTF-16 text), and loading a known one restores the tracker
+  (location and bar, checked once like after a return). `LoadYarnProject` running within
+  600 frames of that keeps it. A bar shown before the first Move after loading a game
+  without such a record has no known location and isn't restored. Reported as
+  `psych_profile` (`[features] game_fixes`).
 - **Text log line restore (FR-UI-19).** Super Text Mesh's `rememberReadPosition`
   (the original mod's fix) has no effect in this build. While the log is open, the
   dialogue text is rebuilt and a fully revealed line is drawn unrevealed. The
@@ -319,6 +344,7 @@ Loading sequence:
     manifest.json                     <- written by Install
     runtime.log                       <- written by the runtime at each game start
     seen_lines.txt                    <- read lines for skipping, appended by the runtime
+    psych_saves.txt                   <- saves made with a profile bar shown, appended by the runtime
 ```
 
 ## Release archives
@@ -353,6 +379,7 @@ text_log = true               ; units text_log, text_log_line_restore; global sk
 pause_when_unfocused = true
 navigation = true             ; globals gamepad_navigation, evidence_buttons
 visibility = true             ; unit save_menu; global selection_border
+game_fixes = true             ; global psych_profile
 ```
 
 Each switch covers a group of units and globals (their keys, which name them in
@@ -378,7 +405,7 @@ setting that changed (adding it at the end of its section if missing).
     {"path": "TyrionCuthbertLargerTextMod/config.ini", "sha256": "<hex>", "kind": "config"}
   ],
   "generated": ["TyrionCuthbertLargerTextMod/runtime.log", "TyrionCuthbertLargerTextMod/runtime.log.1",
-                "TyrionCuthbertLargerTextMod/seen_lines.txt"],
+                "TyrionCuthbertLargerTextMod/seen_lines.txt", "TyrionCuthbertLargerTextMod/psych_saves.txt"],
   "preexisting": [{"path": "version.dll", "sha256": "<hex>"}],
   "created_dirs": []
 }

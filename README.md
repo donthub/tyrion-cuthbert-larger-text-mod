@@ -14,6 +14,7 @@ Makes the game's text easier to read on small screens such as the Steam Deck:
 - **Evidence menu with a controller:** Y presents the selected evidence (instead of RB), and the button icon shows Y. LB and RB switch between Clues, Spells and People (wrapping around). Keyboard and mouse are unchanged.
 - **Autoplay delay:** with the game's *Autoplay* on, the mod waits longer after a line has finished before the next one starts: +1 s by default, from *Game default* up to +5 s in the Mod tab (*Autoplay Delay*), or up to 10 s in the config.
 - **Skip read text:** hold LT, Ctrl or the middle mouse button, or hold the mouse on the new *skip* button on the dialogue box (its icon shows LT with a controller), to skip lines you have already read, in this or any other save and playthrough. A skipped line is shown in full at once and the game moves on, as if you pressed A (so skipping also turns *Autoplay* off, as A does). Skipping stops at the first unread line, at choices, deductions and other interactive screens, and at cross-examination testimony. The mod keeps the read lines in `TyrionCuthbertLargerTextMod/seen_lines.txt`; lines read before this version are not in it yet.
+- **Psychological Profile after Move or loading (fixes a bug of the game):** in investigations, a person's *Psychological Profile* bar disappeared when you used *Move* to go elsewhere and came back, or when you loaded a save made while it was shown, and the game did not show it again, which could block progress. The mod now shows it again. The game's saves have no place for this bar, so the mod remembers which saves had it in `TyrionCuthbertLargerTextMod/psych_saves.txt`; saves made before this version are not in it.
 - **In-game settings:** a *Mod* tab in the game's Settings menu, after *Workshop*, to change the mod's settings.
 
 Text that would not fit its box at the larger size (a very long line, name or description) is scaled down just enough to fit, but never below the game's own size.
@@ -64,6 +65,7 @@ Open *Settings* (from the title screen or the pause menu) and select **Mod**, be
 | *Pause in Background* | pause when unfocused |
 | *Navigation* | controller navigation; evidence menu with a controller |
 | *Visibility* | Save/Load menu dates and "(latest)"; selection border |
+| *Game Fixes* | the Psychological Profile after Move or loading a save |
 
  A change is saved to `config.ini` immediately and **takes effect the next time the game starts**.
 
@@ -86,6 +88,7 @@ text_log = true               ; text log size/width, the line-restore fix, skipp
 pause_when_unfocused = true   ; ignore input while the game is in the background
 navigation = true             ; controller navigation fixes; evidence menu: Y presents, LB/RB switch tabs
 visibility = true             ; Save/Load menu: ISO dates, "(latest)" marker; gold border on the selection
+game_fixes = true             ; game bug fixes: the Psychological Profile comes back after Move or loading
 ```
 
 Earlier versions had one switch per feature (`dialogue_box`, `story_images`, `skip_seen`, ...). Those keys are still read: a group is on only if all of its keys are true. Install rewrites them to the group keys.

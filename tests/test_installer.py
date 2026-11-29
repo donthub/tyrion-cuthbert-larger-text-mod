@@ -29,7 +29,7 @@ class InstallTests(ToolTestCase):
         self.assertIn("Scale:   1.5", out)
         self.assertIn("Opacity: 0.99", out)
         self.assertIn("Autoplay delay: +1.0 s", out)
-        self.assertIn("Features enabled:  sizing, text_log, pause_when_unfocused, navigation, visibility", out)
+        self.assertIn("Features enabled:  sizing, text_log, pause_when_unfocused, navigation, visibility, game_fixes", out)
         self.assertIn(os.path.join(self.mod, "config.ini"), out)
         self.assertIn(os.path.join(self.mod, "runtime.log"), out)
         self.assertNotIn("WINEDLLOVERRIDES", out)  # Windows: no Proton step
@@ -45,7 +45,8 @@ class InstallTests(ToolTestCase):
             {"path": "version.dll", "sha256": sha(FAKE_RUNTIME), "kind": "loader"},
             {"path": MOD + "/config.ini", "sha256": sha(config), "kind": "config"},
         ])
-        self.assertEqual(m["generated"], [MOD + "/runtime.log", MOD + "/runtime.log.1", MOD + "/seen_lines.txt"])
+        self.assertEqual(m["generated"], [MOD + "/runtime.log", MOD + "/runtime.log.1", MOD + "/seen_lines.txt",
+                                          MOD + "/psych_saves.txt"])
         self.assertEqual(m["preexisting"], [])
         self.assertEqual(m["created_dirs"], [])
 

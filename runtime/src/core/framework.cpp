@@ -7,6 +7,7 @@ namespace ltm {
 const char *const kSelectionBorder = "selection_border";
 const char *const kAutoplayDelay = "autoplay_delay";
 const char *const kSkipSeen = "skip_seen";
+const char *const kPsychProfile = "psych_profile";
 
 const char *comp_name(Comp c) {
     static const char *const names[] = {"TMP_Text", "SuperTextMesh", "RawImage", "Graphic",
@@ -72,6 +73,11 @@ Runtime::Runtime(const Settings &settings, Log &log, std::vector<std::unique_ptr
     skip.key = kSkipSeen;
     skip.config_key = "text_log";
     slots_.push_back(std::move(skip));
+    // The psychological profile bar after Move (FR-UI-56), a game bug fix.
+    Slot psych;
+    psych.key = kPsychProfile;
+    psych.config_key = "game_fixes";
+    slots_.push_back(std::move(psych));
     for (Slot &slot : slots_) {
         if (slot.unit && slot.unit->always_on()) continue;
         bool on = slot.key == kAutoplayDelay ? settings_.autoplay_delay > 0.0 : settings_.feature(slot.config_key);

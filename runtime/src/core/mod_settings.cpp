@@ -7,7 +7,8 @@
 namespace ltm {
 
 const std::vector<ModControl> &mod_controls() {
-    // Two per row, left then right: the switches on the left, the others on the right.
+    // Two per row, left then right: the switches on the left, the others on the
+    // right; Game Fixes, a switch, completes the last row.
     static const std::vector<ModControl> controls = {
         {"enabled", "Mod", "Master switch. Off: the mod changes nothing in the game except this tab."},
         {"pause_when_unfocused", "Pause in Background", "The game ignores input while another window has focus."},
@@ -23,6 +24,8 @@ const std::vector<ModControl> &mod_controls() {
          "Autoplay: extra wait after a line has finished before the next line starts."},
         {"visibility", "Visibility",
          "Save/Load menu: dates as YYYY-MM-DD HH:mm and the newest save marked (latest). A gold border around the selected save slot, evidence item or popup button."},
+        {"game_fixes", "Game Fixes",
+         "Fixes for bugs of the game: a person's Psychological Profile comes back when you return to their location with Move or load a save made while it was shown."},
     };
     return controls;
 }

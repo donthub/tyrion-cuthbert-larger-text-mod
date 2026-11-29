@@ -38,8 +38,9 @@ MANIFEST_FORMAT = 1
 
 CONFIG_REL = MOD_DIR_NAME + "/" + CONFIG_NAME
 SEEN_LINES_NAME = "seen_lines.txt"  # the lines read in the game, for skipping (written by the runtime)
+PSYCH_SAVES_NAME = "psych_saves.txt"  # saves made with a profile bar shown (written by the runtime)
 GENERATED_RELS = (MOD_DIR_NAME + "/" + LOG_NAME, MOD_DIR_NAME + "/" + LOG_NAME + ".1",
-                  MOD_DIR_NAME + "/" + SEEN_LINES_NAME)
+                  MOD_DIR_NAME + "/" + SEEN_LINES_NAME, MOD_DIR_NAME + "/" + PSYCH_SAVES_NAME)
 
 SCALE_MIN, SCALE_MAX, SCALE_DEFAULT = 1.1, 2.0, 1.5
 OPACITY_MIN, OPACITY_MAX, OPACITY_DEFAULT = 0.0, 1.0, 0.99
@@ -56,6 +57,8 @@ FEATURES = (
                    "LB/RB switch Clues/Spells/People"),
     ("visibility", "Save/Load menu: YYYY-MM-DD HH:mm dates, newest save marked (latest); gold border on the "
                    "selected save slot, evidence item and popup button"),
+    ("game_fixes", "Fixes for game bugs: a person's Psychological Profile comes back when you return to their "
+                   "location with Move or load a save made while it was shown"),
 )
 FEATURE_KEYS = tuple(key for key, _ in FEATURES)
 
