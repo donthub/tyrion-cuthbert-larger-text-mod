@@ -141,13 +141,13 @@ class StatusTests(ToolTestCase):
     def test_installed_shows_settings_and_switches(self):
         self.install(self.game, "--scale", "1.3", "--opacity", "0.8")
         path = os.path.join(self.mod, "config.ini")
-        write(path, read(path).decode().replace("story_images = true", "story_images = false"))
+        write(path, read(path).decode().replace("sizing = true", "sizing = false"))
         out = self.status()
         self.assertIn("Status: INSTALLED (mod version 2.0.0)", out)
         self.assertIn("Scale:   1.3", out)
         self.assertIn("Opacity: 0.8", out)
         self.assertIn("Master switch (enabled): on", out)
-        self.assertRegex(out, r"Feature story_images:\s+off")
+        self.assertRegex(out, r"Feature sizing:\s+off")
         self.assertRegex(out, r"Feature text_log:\s+on")
         self.assertIn("no log yet", out)
 

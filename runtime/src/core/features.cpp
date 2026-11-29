@@ -357,7 +357,7 @@ class LineRestoreUnit : public Unit {
 
 class StoryImageUnit : public Unit {
   public:
-    StoryImageUnit() : Unit("story_images", "story_images", Target::ImageDisplay) {}
+    StoryImageUnit() : Unit("story_images", "sizing", Target::ImageDisplay) {}
     bool matches(Ui &, Handle) override { return true; }
     void validate(Ui &ui, Handle root) override {
         Handle image = need(ui, root, "Image", {Comp::AspectFitter});
@@ -701,7 +701,7 @@ float bottom_edge(const RectData &r, float h) {
 
 class EvidenceMenuUnit : public Unit {
   public:
-    EvidenceMenuUnit() : Unit("evidence_menu", "evidence_menu", Target::ItemMenu) {}
+    EvidenceMenuUnit() : Unit("evidence_menu", "sizing", Target::ItemMenu) {}
     bool matches(Ui &, Handle) override { return true; }
     bool wants_tick() const override { return true; }
 
@@ -854,11 +854,11 @@ class EvidenceMenuUnit : public Unit {
 };
 
 // ---------------------------------------------------------------------------
-// "Obtained evidence!" / "Evidence updated!" (FR-UI-29 ... FR-UI-35)
+// Evidence popup (FR-UI-29 ... FR-UI-35)
 
 class NotificationUnit : public Unit {
   public:
-    NotificationUnit() : Unit("evidence_notification", "evidence_menu", Target::Notification) {}
+    NotificationUnit() : Unit("evidence_notification", "sizing", Target::Notification) {}
     bool matches(Ui &, Handle) override { return true; }
     bool wants_tick() const override { return true; }
 
@@ -1195,7 +1195,9 @@ class SettingsTabUnit : public Unit {
         }
         if (shown == shown_) return;
         shown_ = shown;
-        ui.set_text(description_, shown < 0 ? "" : mod_controls()[static_cast<size_t>(shown)].description);
+        ui.set_text(description_, shown < 0 ? std::string()
+                                            : std::string(mod_controls()[static_cast<size_t>(shown)].description) +
+                                                  "\n" + kModTabNote);
     }
 
     // The tab prefab: built once per session from the Gameplay tab and kept
@@ -1244,17 +1246,14 @@ class SettingsTabUnit : public Unit {
             ui.set_name(row, "LTM Row " + std::to_string(r + 1));
             for (int i = 0; i < ui.child_count(row); ++i) options.push_back(ui.child(row, i));
         }
-        // The note: a smaller copy of the header, below the rows.
-        Handle note = ui.clone(header, t, "LTM Note");
-        ui.set_parent(note, t, -1);
-        ui.set_text(note, kModTabNote);
-        double size = ui.get(header, Comp::Tmp, Prop::TmpFontSize);
-        ui.set(note, Comp::Tmp, Prop::TmpAutoSize, 0);
-        ui.set(note, Comp::Tmp, Prop::TmpFontSize, std::max(20.0, size * 0.4));
-        // The selected control's description, above the note and like it.
-        Handle description = ui.clone(note, t, kModDescription);
-        ui.set_parent(description, t, ui.sibling_index(note));
+        // The selected control's description, followed by the note: a smaller
+        // copy of the header, below the rows.
+        Handle description = ui.clone(header, t, kModDescription);
+        ui.set_parent(description, t, -1);
         ui.set_text(description, "");
+        double size = ui.get(header, Comp::Tmp, Prop::TmpFontSize);
+        ui.set(description, Comp::Tmp, Prop::TmpAutoSize, 0);
+        ui.set(description, Comp::Tmp, Prop::TmpFontSize, std::max(20.0, size * 0.4));
         ui.set_settings_options(t, options);
         ui.retain(t);
         template_ = t;
@@ -1290,9 +1289,17 @@ class SettingsTabUnit : public Unit {
         if (!store) return;
         std::string text;
         if (!store->read(text)) return;
-        Settings s = parse_config(text).settings;
+        ConfigResult parsed = parse_config(text);
+        Settings &s = parsed.settings;
         set_mod_value(key, value, s);
-        store->write(update_config(text, {config_update(s, key)}));
+        std::vector<ConfigUpdate> updates = {config_update(s, key)};
+        // Keys of earlier versions that are still in the file get the same value,
+        // so they can't hold the group off (they would until Install migrates them).
+        for (const LegacyFeature &l : kLegacyFeatures) {
+            if (key == l.group && parsed.feature_keys_seen.count(l.key))
+                updates.push_back({"features", l.key, s.feature(key) ? "true" : "false"});
+        }
+        store->write(update_config(text, updates));
     }
 
     Handle template_ = nullptr;
@@ -1372,7 +1379,7 @@ int slot_number(const std::string &label) {
 
 class SaveMenuUnit : public Unit {
   public:
-    SaveMenuUnit() : Unit("save_menu", "save_menu", Target::SaveMenu) {}
+    SaveMenuUnit() : Unit("save_menu", "visibility", Target::SaveMenu) {}
 
     bool matches(Ui &ui, Handle root) override { return ui.has(root, Comp::SaveMenu); }
 
@@ -1569,13 +1576,13 @@ void SelectionBorder::clear(Ui &ui) {
 
 std::vector<std::unique_ptr<Unit>> make_units() {
     std::vector<std::unique_ptr<Unit>> units;
-    units.push_back(std::make_unique<DialogueBoxUnit>("dialogue_box", "dialogue_box", BoxKind::Dialogue));
-    units.push_back(std::make_unique<DialogueBoxUnit>("narrator_box", "dialogue_box", BoxKind::Narrator));
-    units.push_back(std::make_unique<DialogueBoxUnit>("cross_examination", "cross_examination", BoxKind::Testimony));
+    units.push_back(std::make_unique<DialogueBoxUnit>("dialogue_box", "sizing", BoxKind::Dialogue));
+    units.push_back(std::make_unique<DialogueBoxUnit>("narrator_box", "sizing", BoxKind::Narrator));
+    units.push_back(std::make_unique<DialogueBoxUnit>("cross_examination", "sizing", BoxKind::Testimony));
     units.push_back(std::make_unique<DialogueFitUnit>(
-        "dialogue_text_fit", "dialogue_box", std::initializer_list<BoxKind>{BoxKind::Dialogue, BoxKind::Narrator}));
+        "dialogue_text_fit", "sizing", std::initializer_list<BoxKind>{BoxKind::Dialogue, BoxKind::Narrator}));
     units.push_back(std::make_unique<DialogueFitUnit>(
-        "cross_examination_text_fit", "cross_examination", std::initializer_list<BoxKind>{BoxKind::Testimony}));
+        "cross_examination_text_fit", "sizing", std::initializer_list<BoxKind>{BoxKind::Testimony}));
     units.push_back(std::make_unique<LineRestoreUnit>());
     units.push_back(std::make_unique<StoryImageUnit>());
     units.push_back(std::make_unique<TextLogUnit>());

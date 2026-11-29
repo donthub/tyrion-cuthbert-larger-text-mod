@@ -7,31 +7,22 @@
 namespace ltm {
 
 const std::vector<ModControl> &mod_controls() {
+    // Two per row, left then right: the switches on the left, the others on the right.
     static const std::vector<ModControl> controls = {
         {"enabled", "Mod", "Master switch. Off: the mod changes nothing in the game except this tab."},
-        {"scale", "Text Size", "How much larger the text in the dialogue, testimony, text log and evidence boxes is."},
-        {"opacity", "Box Opacity", "Background opacity of the dialogue, narrator and cross-examination panels."},
-        {"dialogue_box", "Dialogue Box",
-         "Larger text and taller dialogue and narrator boxes; the dialogue panel is as wide as the screen."},
-        {"cross_examination", "Cross-Examination",
-         "Larger testimony box; Press and Present move to the top corners, the arrows sit above the panel."},
-        {"story_images", "Story Images", "Story images and building plans shrink to stay above the taller dialogue panel."},
-        {"text_log", "Text Log",
-         "Larger, wider text log with normal letter spacing; the current line stays after closing the log."},
-        {"evidence_menu", "Evidence Menu",
-         "Clues, Spells, People and the \"Obtained / updated evidence\" popup: larger description, with the picture on the right and the text around it."},
         {"pause_when_unfocused", "Pause in Background", "The game ignores input while another window has focus."},
-        {"save_menu", "Save Menu", "Save/Load menu: dates as YYYY-MM-DD HH:mm, and the newest save marked (latest)."},
-        {"gamepad_navigation", "Navigation",
-         "Controller selection stays on the visible buttons of the open menu and wraps around within it. In investigations, Start opens the menus and B goes back from Talk and Move. In deductions, A advances the dialogue without pressing Submit."},
-        {"selection_border", "Selection Border",
-         "A gold border around the selected save slot, evidence item or popup button."},
-        {"evidence_buttons", "Evidence Buttons",
-         "Evidence menu with a controller: Y presents, LB and RB switch between Clues, Spells and People."},
+        {"sizing", "Sizing",
+         "Larger text and taller dialogue, narrator and testimony boxes; the dialogue panel is as wide as the screen, Press and Present move to the top corners. Story images shrink to stay above the panel. Clues, Spells, People and the evidence popup: larger description, with the picture on the right."},
+        {"scale", "Text Size", "How much larger the text in the dialogue, testimony, text log and evidence boxes is."},
+        {"navigation", "Navigation",
+         "Controller selection stays on the visible buttons of the open menu and wraps around within it. Start opens the menus and B goes back in investigations; A doesn't press Submit during deduction dialogue. Evidence menu: Y presents, LB and RB switch tabs."},
+        {"opacity", "Box Opacity", "Background opacity of the dialogue, narrator and cross-examination panels."},
+        {"text_log", "Text Log",
+         "Larger, wider text log with normal letter spacing; the current line stays after closing the log. Hold LT, Ctrl, the middle mouse button or the Skip button to skip lines you have read before, in any save."},
         {"autoplay_delay", "Autoplay Delay",
          "Autoplay: extra wait after a line has finished before the next line starts."},
-        {"skip_seen", "Skip",
-         "Hold LT, Ctrl, the middle mouse button or the Skip button to skip lines you have read before, in any save. Stops at unread lines, choices and testimony."},
+        {"visibility", "Visibility",
+         "Save/Load menu: dates as YYYY-MM-DD HH:mm and the newest save marked (latest). A gold border around the selected save slot, evidence item or popup button."},
     };
     return controls;
 }

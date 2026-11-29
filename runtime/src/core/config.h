@@ -1,6 +1,7 @@
 // Settings read from TyrionCuthbertLargerTextMod/config.ini at game start.
 #pragma once
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -15,7 +16,15 @@ constexpr double kDefaultAutoplayDelay = 1.0;
 constexpr double kMaxAutoplayDelay = 10.0;
 
 // Config keys of the feature switches, in display order.
-extern const char *const kFeatureKeys[11];
+extern const char *const kFeatureKeys[5];
+
+// Feature keys of earlier versions, each now part of a group of kFeatureKeys.
+// Still read: a group is on only if every one of its keys in the file is true.
+struct LegacyFeature {
+    const char *group;
+    const char *key;
+};
+extern const LegacyFeature kLegacyFeatures[9];
 
 struct Settings {
     bool enabled = true;
@@ -32,6 +41,8 @@ struct Settings {
 struct ConfigResult {
     Settings settings;
     std::vector<std::string> warnings;
+    // Keys of [features] found in the file (group and legacy keys), lower case.
+    std::set<std::string> feature_keys_seen;
 };
 
 // Parses config text. Never fails: problems fall back to defaults and are

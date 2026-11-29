@@ -29,7 +29,7 @@ class InstallTests(ToolTestCase):
         self.assertIn("Scale:   1.5", out)
         self.assertIn("Opacity: 0.99", out)
         self.assertIn("Autoplay delay: +1.0 s", out)
-        self.assertIn("Features enabled:  dialogue_box, cross_examination", out)
+        self.assertIn("Features enabled:  sizing, text_log, pause_when_unfocused, navigation, visibility", out)
         self.assertIn(os.path.join(self.mod, "config.ini"), out)
         self.assertIn(os.path.join(self.mod, "runtime.log"), out)
         self.assertNotIn("WINEDLLOVERRIDES", out)  # Windows: no Proton step
@@ -86,6 +86,20 @@ class InstallTests(ToolTestCase):
         for t in (a, b):
             t.pop(MOD + "/manifest.json")
         self.assertEqual(a, b)
+
+    def test_reinstall_migrates_feature_keys_of_earlier_versions(self):
+        self.install(self.game)
+        path = os.path.join(self.mod, "config.ini")
+        text = read(path).decode("utf-8")
+        features = text.index("[features]")
+        text = text[:features] + ("[features]\nmy_note = 1\ndialogue_box = true\nstory_images = false\n"
+                                  "text_log = true\nskip_seen = true\nselection_border = false\n")
+        write(path, text)
+        out = self.install(self.game)
+        new_text = read(path).decode("utf-8")
+        self.assertTrue(new_text.endswith("[features]\nmy_note = 1\nsizing = false\ntext_log = true\n"
+                                          "visibility = false\n"))
+        self.assertIn("Features disabled: sizing, visibility", out)
 
     def test_settings_change_keeps_unknown_keys_and_switches(self):
         self.install(self.game)

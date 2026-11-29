@@ -7,13 +7,13 @@ Makes the game's text easier to read on small screens such as the Steam Deck:
 - **Story images and building plans:** shrink so they stay above the taller dialogue panel.
 - **Text log:** larger, wider, normal letter spacing. The current line no longer disappears when you close the log.
 - **Evidence menu (Clues, Spells, People):** larger description. The picture is on the right, with the same padding on its left and below it as between it and the panel edge. The details and View button stay beside it under the item name. When there are details, the description starts below the picture at full width; otherwise it starts below the name and wraps around the picture: lines beside it are narrower, and the text runs on at full width below it, without a gap.
-- **"Obtained / updated evidence" popup:** wider and larger, with the same picture-and-description layout: details beside the picture, and the description below the picture or, without details, wrapping around it.
+- **Evidence popup:** wider and larger, with the same picture-and-description layout: details beside the picture, and the description below the picture or, without details, wrapping around it.
 - **Save/Load menu:** dates are shown as `YYYY-MM-DD HH:mm` (24-hour), and the most recently saved slot is named *Save #N (latest)*, with "(latest)" in gold italics.
 - **Pause when unfocused:** the game no longer reacts to input while another window has focus.
-- **Controller navigation (fixes a bug of the game):** moving the selection in a menu stays on that menu's visible buttons and wraps around within it, instead of jumping to hidden buttons behind it, where the highlight disappeared. The Save/Load slots (empty ones too) and the evidence items (as a grid, by row and column) wrap around. In investigations, Start opens the menus from the Examine/Talk/Move/Present/Menus choice, as in dialogue, and B acts as *Back* on the *Talk* screen and as *Cancel* on the *Move* screen. In deductions, A (or Enter) only advances dialogue shown over the sentence, e.g. after a wrong answer, instead of also pressing *Submit* behind it. Switch: *Navigation* in the Mod tab.
-- **Evidence menu with a controller:** Y presents the selected evidence (instead of RB), and the button icon shows Y. LB and RB switch between Clues, Spells and People (wrapping around). Keyboard and mouse are unchanged. Switch: *Evidence Buttons* in the Mod tab.
+- **Controller navigation (fixes a bug of the game):** moving the selection in a menu stays on that menu's visible buttons and wraps around within it, instead of jumping to hidden buttons behind it, where the highlight disappeared. The Save/Load slots (empty ones too) and the evidence items (as a grid, by row and column) wrap around. In investigations, Start opens the menus from the Examine/Talk/Move/Present/Menus choice, as in dialogue, and B acts as *Back* on the *Talk* screen and as *Cancel* on the *Move* screen. In deductions, A (or Enter) only advances dialogue shown over the sentence, e.g. after a wrong answer, instead of also pressing *Submit* behind it.
+- **Evidence menu with a controller:** Y presents the selected evidence (instead of RB), and the button icon shows Y. LB and RB switch between Clues, Spells and People (wrapping around). Keyboard and mouse are unchanged.
 - **Autoplay delay:** with the game's *Autoplay* on, the mod waits longer after a line has finished before the next one starts: +1 s by default, from *Game default* up to +5 s in the Mod tab (*Autoplay Delay*), or up to 10 s in the config.
-- **Skip read text:** hold LT, Ctrl or the middle mouse button, or hold the mouse on the new *skip* button on the dialogue box (its icon shows LT with a controller), to skip lines you have already read, in this or any other save and playthrough. A skipped line is shown in full at once and the game moves on, as if you pressed A (so skipping also turns *Autoplay* off, as A does). Skipping stops at the first unread line, at choices, deductions and other interactive screens, and at cross-examination testimony. The mod keeps the read lines in `TyrionCuthbertLargerTextMod/seen_lines.txt`; lines read before this version are not in it yet. Switch: *Skip* in the Mod tab.
+- **Skip read text:** hold LT, Ctrl or the middle mouse button, or hold the mouse on the new *skip* button on the dialogue box (its icon shows LT with a controller), to skip lines you have already read, in this or any other save and playthrough. A skipped line is shown in full at once and the game moves on, as if you pressed A (so skipping also turns *Autoplay* off, as A does). Skipping stops at the first unread line, at choices, deductions and other interactive screens, and at cross-examination testimony. The mod keeps the read lines in `TyrionCuthbertLargerTextMod/seen_lines.txt`; lines read before this version are not in it yet.
 - **In-game settings:** a *Mod* tab in the game's Settings menu, after *Workshop*, to change the mod's settings.
 
 Text that would not fit its box at the larger size (a very long line, name or description) is scaled down just enough to fit, but never below the game's own size.
@@ -55,7 +55,17 @@ If the original asset-patching version of this mod (v1.x) is installed, Install 
 
 ### In the game
 
-Open *Settings* (from the title screen or the pause menu) and select **Mod**, below *Workshop*. Every setting below has a dropdown there: the master switch (*Mod*), *Text Size*, *Box Opacity* and one On/Off switch per feature. A change is saved to `config.ini` immediately and **takes effect the next time the game starts**.
+Open *Settings* (from the title screen or the pause menu) and select **Mod**, below *Workshop*. Every setting below has a dropdown there: the master switch (*Mod*), *Text Size*, *Box Opacity*, *Autoplay Delay* and one On/Off switch per group of features:
+
+| Switch | Features |
+|---|---|
+| *Sizing* | dialogue, narrator and cross-examination boxes; story images; evidence menu and the evidence popup |
+| *Text Log* | text log; skipping read text |
+| *Pause in Background* | pause when unfocused |
+| *Navigation* | controller navigation; evidence menu with a controller |
+| *Visibility* | Save/Load menu dates and "(latest)"; selection border |
+
+ A change is saved to `config.ini` immediately and **takes effect the next time the game starts**.
 
 The tab is there even when the master switch is off, so you can switch the mod back on in the game. It doesn't change the game's own settings.
 
@@ -71,18 +81,14 @@ opacity = 0.99          ; dialogue panel background, 0.0 (transparent) to 1.0
 autoplay_delay = 1.0        ; autoplay: extra seconds before the next line, 0.0 (game default) to 10.0
 
 [features]
-dialogue_box = true           ; dialogue and narrator boxes
-cross_examination = true      ; testimony box, Press/Present, arrows
-story_images = true           ; story images and building plans
-text_log = true               ; text log size/width and the line-restore fix
-evidence_menu = true          ; Clues / Spells / People and the "Obtained / updated evidence" popup
+sizing = true                 ; dialogue/narrator/cross-examination boxes, story images, evidence menu and popup
+text_log = true               ; text log size/width, the line-restore fix, skipping read lines
 pause_when_unfocused = true   ; ignore input while the game is in the background
-save_menu = true              ; Save/Load menu: ISO dates, "(latest)" marker
-gamepad_navigation = true     ; controller navigation fixes (Navigation in the Mod tab)
-selection_border = true       ; gold border on the selection (Selection Border in the Mod tab)
-evidence_buttons = true       ; evidence menu: Y presents, LB/RB switch tabs (Evidence Buttons in the Mod tab)
-skip_seen = true              ; hold LT/Ctrl/middle mouse/the skip button to skip read lines (Skip in the Mod tab)
+navigation = true             ; controller navigation fixes; evidence menu: Y presents, LB/RB switch tabs
+visibility = true             ; Save/Load menu: ISO dates, "(latest)" marker; gold border on the selection
 ```
+
+Earlier versions had one switch per feature (`dialogue_box`, `story_images`, `skip_seen`, ...). Those keys are still read: a group is on only if all of its keys are true. Install rewrites them to the group keys.
 
 Invalid or missing values fall back to their defaults (with a warning in the log). A broken config never stops the game from starting. Set `debug = true` under `[general]` for a more detailed log.
 

@@ -79,7 +79,7 @@ Loading sequence:
   Unity would return null for. The
   `Navigation` struct's `m_Mode`/`m_WrapAround` are read from the boxed copy with
   `il2cpp_field_get_value`. Redirects are logged at debug level. Reported as
-  `gamepad_navigation` (`[features] gamepad_navigation`, *Navigation* in the Mod tab).
+  `gamepad_navigation` (`[features] navigation`, *Navigation* in the Mod tab).
 - **Investigation shortcuts (FR-UI-51a).** The investigation choice (Examine, Talk, Move,
   Present, Menus) is a `Courtroom.OptionButtonList` (`optionButtons`: `Courtroom.OptionButton`,
   name in `optionName`, object in `gameObj`). The Talk topics ("Conversations") are a
@@ -127,7 +127,7 @@ Loading sequence:
   the save slot's sliced `Save Button` sprite (a 2 px light outer edge at 100 px per
   unit), the evidence cell's `Item Cell` and the popup buttons' `Menu Button Deselect`
   (1 px each). The game marks the selection only with the `Button`'s colour tint or
-  sprite swap of that image. A global (`selection_border`, not a unit, like the
+  sprite swap of that image. A global (`selection_border`, switched by `visibility`; not a unit, like the
   navigation) runs in the frame tick: when `EventSystem.current.currentSelectedGameObject`
   changes, the target is the `SaveMenuButton` at or above it, an item button whose parent
   is `Content` inside a `Courtroom.ItemMenu`, or a button inside a `UIBase.GUIConfirm`
@@ -155,7 +155,7 @@ Loading sequence:
   inactive button's glyph has no player yet, so `UpdateGlyph` is only called once
   `input` is set). `ControllerHelper.GetLastActiveController()` is not AOT-compiled
   in this build (throws `ExecutionEngineException`), hence the game's flag.
-  Reported as `evidence_buttons` (*Evidence Buttons* in the Mod tab).
+  Reported as `evidence_buttons` (`[features] navigation`, *Navigation* in the Mod tab).
 - **Autoplay delay (FR-UI-54).** With autoplay on, `VisualNovel.DialogueBoxParams`
   waits its `autoDelay` (`float`, seconds; the game's tooltip: "The delay between
   each line of dialogue when autoplay is on") in the coroutine `DelayNext()` once a
@@ -214,7 +214,7 @@ Loading sequence:
   still point to the destroyed box (`currentDialogueBox` non-null, native object gone), so
   the box is checked with `UnityEngine.Object`'s bool conversion; an error in a frame skips
   only that frame (logged once per message), never the feature. A box whose button can't be
-  added is remembered and only loses the button. Reported as `skip_seen`.
+  added is remembered and only loses the button. Reported as `skip_seen` (`[features] text_log`).
 - **Text log line restore (FR-UI-19).** Super Text Mesh's `rememberReadPosition`
   (the original mod's fix) has no effect in this build. While the log is open, the
   dialogue text is rebuilt and a fully revealed line is drawn unrevealed. The
@@ -279,11 +279,12 @@ Loading sequence:
     The copy is made below an inactive `DontDestroyOnLoad` holder (`LTM Holder`),
     so its scripts first run when it is moved into the menu;
   - builds a tab prefab once per session from the Gameplay tab below the same
-    holder (`LTM Mod Tab`: header, seven `Double Dropdown` rows,
-    `LTM Description`, which follows the selection and shows that item's description
-    in the note's style, and a note) and
+    holder (`LTM Mod Tab`: header, five `Double Dropdown` rows and
+    `LTM Description`, a smaller copy of the header that follows the selection and
+    shows that item's description with the "Changes take effect the next time the
+    game starts." note on a new line below it) and
     registers it in a grown `tabs` array (`System.Array` methods, so element
-    writes go through the runtime). `SettingsTab.allSettings` lists the fourteen items;
+    writes go through the runtime). `SettingsTab.allSettings` lists the nine items;
   - keeps the game's `CustomSettingDropdown` on each item (it opens the list and
     does the navigation) but skips its `Start`, `ResetSelectedOption` and
     `OnDropdownOption(int)` for objects named `LTM …` (hooks that don't call the
@@ -346,18 +347,20 @@ opacity = 0.99      ; 0.0 .. 1.0
 autoplay_delay = 1.0    ; 0.0 .. 10.0, optional (no warning when missing)
 
 [features]
-dialogue_box = true
-cross_examination = true
-story_images = true
-text_log = true
-evidence_menu = true
+sizing = true                 ; units dialogue_box, narrator_box, dialogue_text_fit, cross_examination,
+                              ; cross_examination_text_fit, story_images, evidence_menu, evidence_notification
+text_log = true               ; units text_log, text_log_line_restore; global skip_seen
 pause_when_unfocused = true
-save_menu = true
-gamepad_navigation = true
-selection_border = true
-evidence_buttons = true
-skip_seen = true
+navigation = true             ; globals gamepad_navigation, evidence_buttons
+visibility = true             ; unit save_menu; global selection_border
 ```
+
+Each switch covers a group of units and globals (their keys, which name them in
+the log, are unchanged; `Unit::config_key` is the switch). The per-feature keys of
+earlier versions (`kLegacyFeatures` in `config.cpp`, `LEGACY_FEATURES` in the tool)
+are still read: a group is on only if all of its keys present are true. Install
+rewrites them to the group keys (`migrate_config_text`); until then the *Mod* tab
+also writes a group's value to its legacy keys still in the file.
 
 Missing, malformed or out-of-range values fall back to the default and are logged
 as warnings by the runtime. The in-game *Mod* tab rewrites only the line of the

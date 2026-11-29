@@ -46,19 +46,48 @@ OPACITY_MIN, OPACITY_MAX, OPACITY_DEFAULT = 0.0, 1.0, 0.99
 AUTOPLAY_DELAY_MIN, AUTOPLAY_DELAY_MAX, AUTOPLAY_DELAY_DEFAULT = 0.0, 10.0, 1.0
 
 FEATURES = (
-    ("dialogue_box", "Larger dialogue and narrator boxes"),
-    ("cross_examination", "Larger cross-examination box, Press/Present in the top corners"),
-    ("story_images", "Story images shrink to stay above the larger boxes"),
-    ("text_log", "Larger text log"),
-    ("evidence_menu", "Larger evidence menu text, picture on the right; larger 'Obtained evidence' / 'Evidence updated' popup"),
+    ("sizing", "Larger dialogue, narrator and cross-examination boxes (Press/Present in the top corners); "
+               "story images shrink to stay above them; larger evidence menu text with the picture on the right, "
+               "and a larger evidence popup"),
+    ("text_log", "Larger text log; hold LT, Ctrl, the middle mouse button or the Skip button to skip lines read before"),
     ("pause_when_unfocused", "Game pauses while another window has focus"),
-    ("save_menu", "Save/Load menu: YYYY-MM-DD HH:mm dates, newest save marked (latest)"),
-    ("gamepad_navigation", "Controller navigation stays in the open menu, wraps in lists and the evidence grid; Start/B in investigations; A in deductions skips Submit during dialogue"),
-    ("selection_border", "Gold border on the selected save slot, evidence item and popup button"),
-    ("evidence_buttons", "Evidence menu with a controller: Y presents, LB/RB switch Clues/Spells/People"),
-    ("skip_seen", "Hold LT, Ctrl, the middle mouse button or the Skip button to skip lines read before"),
+    ("navigation", "Controller navigation stays in the open menu, wraps in lists and the evidence grid; Start/B in "
+                   "investigations; A in deductions skips Submit during dialogue; evidence menu: Y presents, "
+                   "LB/RB switch Clues/Spells/People"),
+    ("visibility", "Save/Load menu: YYYY-MM-DD HH:mm dates, newest save marked (latest); gold border on the "
+                   "selected save slot, evidence item and popup button"),
 )
 FEATURE_KEYS = tuple(key for key, _ in FEATURES)
+
+# Feature keys of earlier versions and the group each is now part of. Still read
+# (a group is on only if all of its keys in the file are true); Install rewrites
+# them to the group keys.
+LEGACY_FEATURES = {
+    "dialogue_box": "sizing",
+    "cross_examination": "sizing",
+    "story_images": "sizing",
+    "evidence_menu": "sizing",
+    "skip_seen": "text_log",
+    "gamepad_navigation": "navigation",
+    "evidence_buttons": "navigation",
+    "save_menu": "visibility",
+    "selection_border": "visibility",
+}
+# The comments earlier installers wrote above those keys (and above text_log),
+# replaced or removed together with them.
+LEGACY_FEATURE_COMMENTS = {
+    "; Larger dialogue and narrator boxes.",
+    "; Larger cross-examination box, Press/Present in the top corners.",
+    "; Story images shrink to stay above the larger boxes.",
+    "; Larger text log.",
+    "; Larger evidence menu text, picture on the right; larger evidence popup.",
+    "; Save/Load menu: YYYY-MM-DD HH:mm dates, newest save marked (latest).",
+    "; Controller navigation stays in the open menu, wraps in lists and the evidence grid; Start/B in "
+    "investigations; A in deductions skips Submit during dialogue.",
+    "; Gold border on the selected save slot, evidence item and popup button.",
+    "; Evidence menu with a controller: Y presents, LB/RB switch Clues/Spells/People.",
+    "; Hold LT, Ctrl, the middle mouse button or the Skip button to skip lines read before.",
+}
 
 PROTON_LAUNCH_OPTION = 'WINEDLLOVERRIDES="version=n,b" %command%'
 
@@ -251,6 +280,7 @@ def parse_config(text):
     settings = default_settings()
     warnings = []
     seen = set()
+    switches = {}  # feature and legacy keys as read (the last value counts)
     section = ""
     if text.startswith("﻿"):
         text = text[1:]
@@ -296,13 +326,17 @@ def parse_config(text):
                 settings[key] = default
             else:
                 settings[key] = number
-        elif section == "features" and key in FEATURE_KEYS:
+        elif section == "features" and (key in FEATURE_KEYS or key in LEGACY_FEATURES):
             b = parse_bool(value)
             if b is None:
                 warnings.append("{}: '{}' is not true/false; using default (true)".format(key, value))
             else:
-                settings["features"][key] = b
+                switches[key] = b
         # Unknown sections and keys are kept in the file and ignored here.
+    # A group is on only if all of its keys in the file (group and legacy) are true.
+    for key, on in switches.items():
+        if not on:
+            settings["features"][LEGACY_FEATURES.get(key, key)] = False
     for key, default in (("scale", SCALE_DEFAULT), ("opacity", OPACITY_DEFAULT)):
         if "general." + key not in seen:
             warnings.append("{} is missing; using default ({})".format(key, default))
@@ -338,6 +372,77 @@ def default_config_text(scale=SCALE_DEFAULT, opacity=OPACITY_DEFAULT):
         lines.append(key + " = true")
     return "\n".join(lines) + "\n"
 
+
+
+def migrate_config_text(text):
+    """Returns config text with the feature keys of earlier versions replaced by their groups.
+
+    A group's value is what the runtime reads (on only if all of its keys are true).
+    The first key of a group keeps its line (indentation, inline comment) and becomes
+    the group key unless the group key is already there; the group's other legacy
+    lines are removed, as are the comments earlier installers wrote above them.
+    Everything else is kept. Text without legacy keys is returned unchanged.
+    """
+    settings, _ = parse_config(text)
+    bom = "\ufeff" if text.startswith("\ufeff") else ""
+    lines = text[len(bom):].splitlines(True)
+
+    def key_of(content):
+        m = _KEY_LINE_RE.match(content)
+        return m.group(2).lower() if m and "=" in content else None
+
+    # Which groups have legacy lines, and which group keys are present.
+    section = None
+    legacy_groups, present = set(), set()
+    for raw in lines:
+        code = raw.strip()
+        if code.startswith("["):
+            section = code[1:-1].strip().lower() if code.endswith("]") else ""
+            continue
+        if section != "features" or not code or code[0] in ";#":
+            continue
+        key = key_of(raw.rstrip("\r\n"))
+        if key in LEGACY_FEATURES:
+            legacy_groups.add(LEGACY_FEATURES[key])
+        elif key in FEATURE_KEYS:
+            present.add(key)
+    if not legacy_groups:
+        return text
+
+    comments = dict(FEATURES)
+    out = []
+    section = None
+    for raw in lines:
+        content = raw.rstrip("\r\n")
+        ending = raw[len(content):]
+        code = content.strip()
+        if code.startswith("["):
+            section = code[1:-1].strip().lower() if code.endswith("]") else ""
+            out.append(raw)
+            continue
+        key = key_of(content) if section == "features" and code and code[0] not in ";#" else None
+        group = LEGACY_FEATURES.get(key, key)
+        if group not in legacy_groups:
+            out.append(raw)
+            continue
+        # An earlier installer's comment right above: replaced or removed with the key.
+        comment_above = bool(out) and out[-1].strip() in LEGACY_FEATURE_COMMENTS
+        if key in LEGACY_FEATURES and group in present:
+            if comment_above:
+                out.pop()
+            continue
+        present.add(group)
+        m = _KEY_LINE_RE.match(content)
+        rest = m.group(4)
+        value = _strip_inline_comment(rest)
+        comment = rest[len(value):]
+        trailing_ws = value[len(value.rstrip()):]
+        on = settings["features"][group]
+        new_value = value.rstrip() if parse_bool(value) == on else ("true" if on else "false")
+        if comment_above:
+            out[-1] = "; " + comments[group] + "." + out[-1][len(out[-1].rstrip("\r\n")):]
+        out.append(m.group(1) + group + m.group(3) + new_value + (trailing_ws + comment if comment else "") + ending)
+    return bom + "".join(out)
 
 _KEY_LINE_RE = re.compile(r"^(\s*)([^=\s]+)(\s*=[ \t]*)(.*?)$")
 
@@ -789,6 +894,8 @@ def cmd_install(args, platform):
                            hint="Fix or delete config.ini, then run Install again.")
     else:
         old_text = None
+    if old_text is not None:
+        old_text = migrate_config_text(old_text)
     new_config = update_config_text(old_text, scale, opacity).encode("utf-8")
     settings, warnings = parse_config(new_config.decode("utf-8"))
 

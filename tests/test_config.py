@@ -46,8 +46,8 @@ class ParseConfigTests(unittest.TestCase):
             "opacity=0,5 # decimal comma, hash comment\r\n"
             "[ features ]\r\n"
             "text_log = no\r\n"
-            "evidence_menu = 0\r\n"
-            "dialogue_box = YES\r\n"
+            "sizing = YES\r\n"
+            "navigation = 0\r\n"
         )
         settings, warnings = ltm.parse_config(text)
         self.assertEqual(warnings, [])
@@ -55,13 +55,27 @@ class ParseConfigTests(unittest.TestCase):
         self.assertEqual(settings["scale"], 1.3)
         self.assertEqual(settings["opacity"], 0.5)
         self.assertFalse(settings["features"]["text_log"])
-        self.assertFalse(settings["features"]["evidence_menu"])
-        self.assertTrue(settings["features"]["dialogue_box"])
+        self.assertTrue(settings["features"]["sizing"])
+        self.assertFalse(settings["features"]["navigation"])
         self.assertTrue(settings["features"]["pause_when_unfocused"])
-        self.assertTrue(settings["features"]["save_menu"])
-        self.assertTrue(settings["features"]["gamepad_navigation"])
-        self.assertTrue(settings["features"]["selection_border"])
-        self.assertTrue(settings["features"]["evidence_buttons"])
+        self.assertTrue(settings["features"]["visibility"])
+
+    def test_legacy_feature_keys_count_for_their_group(self):
+        # Keys of earlier versions: a group is on only if all of its keys in the file are true.
+        text = ("[general]\nscale = 1.5\nopacity = 1\n[features]\n"
+                "dialogue_box = true\nstory_images = false\ntext_log = true\nskip_seen = no\n"
+                "gamepad_navigation = yes\nevidence_buttons = 1\nsave_menu = true\nselection_border = 0\n")
+        settings, warnings = ltm.parse_config(text)
+        self.assertEqual(warnings, [])
+        self.assertEqual(settings["features"], {"sizing": False, "text_log": False, "pause_when_unfocused": True,
+                                                "navigation": True, "visibility": False})
+        settings, _ = ltm.parse_config("[features]\nsizing = true\ncross_examination = false\n")
+        self.assertFalse(settings["features"]["sizing"])
+        settings, _ = ltm.parse_config("[features]\nsizing = false\nsizing = true\n")
+        self.assertTrue(settings["features"]["sizing"])
+        settings, warnings = ltm.parse_config("[general]\nscale = 1.5\nopacity = 1\n[features]\nsave_menu = maybe\n")
+        self.assertTrue(settings["features"]["visibility"])
+        self.assertEqual(len(warnings), 1)
 
     def test_boundaries_are_inclusive(self):
         settings, warnings = ltm.parse_config("[general]\nscale = 2.0\nopacity = 0\n")
@@ -107,6 +121,50 @@ class ParseConfigTests(unittest.TestCase):
         settings, warnings = ltm.parse_config("[general]\nscale = 1.2#x\nopacity = 1\n")
         self.assertEqual(settings["scale"], ltm.SCALE_DEFAULT)
         self.assertTrue(any("not a number" in w for w in warnings))
+
+
+class MigrateConfigTextTests(unittest.TestCase):
+    OLD = ("﻿[general]\r\nscale = 1.5\r\n\r\n[features]\r\n"
+           "; Set a feature to false to turn only that feature off.\r\n"
+           "; Larger dialogue and narrator boxes.\r\n"
+           "dialogue_box = true\r\n"
+           "; Larger cross-examination box, Press/Present in the top corners.\r\n"
+           "cross_examination = true\r\n"
+           "; Story images shrink to stay above the larger boxes.\r\n"
+           "story_images = no   ; mine\r\n"
+           "; Larger text log.\r\n"
+           "text_log = true\r\n"
+           "pause_when_unfocused = false\r\n"
+           "save_menu = true\r\n"
+           "gamepad_navigation = true\r\n"
+           "selection_border = true\r\n"
+           "evidence_buttons = true\r\n"
+           "skip_seen = false\r\n"
+           "unknown = 1\r\n")
+
+    def test_legacy_keys_become_groups(self):
+        result = ltm.migrate_config_text(self.OLD)
+        sizing = "; " + dict(ltm.FEATURES)["sizing"] + ".\r\n"
+        text_log = "; " + dict(ltm.FEATURES)["text_log"] + ".\r\n"
+        self.assertEqual(result, "﻿[general]\r\nscale = 1.5\r\n\r\n[features]\r\n"
+                                 "; Set a feature to false to turn only that feature off.\r\n"
+                                 + sizing + "sizing = false\r\n"
+                                 + text_log + "text_log = false\r\n"
+                                 "pause_when_unfocused = false\r\n"
+                                 "visibility = true\r\n"
+                                 "navigation = true\r\n"
+                                 "unknown = 1\r\n")
+        settings, _ = ltm.parse_config(result)
+        self.assertEqual(settings["features"], ltm.parse_config(self.OLD)[0]["features"])
+        self.assertEqual(ltm.migrate_config_text(result), result)
+
+    def test_first_legacy_line_keeps_its_layout(self):
+        result = ltm.migrate_config_text("[features]\n  story_images=yes ; mine\nevidence_menu = false\n")
+        self.assertEqual(result, "[features]\n  sizing=false ; mine\n")
+
+    def test_text_without_legacy_keys_is_unchanged(self):
+        for text in (ltm.default_config_text(), "[features]\nsizing = yes\n", "[other]\nsave_menu = 1\n", ""):
+            self.assertEqual(ltm.migrate_config_text(text), text)
 
 
 class UpdateConfigTextTests(unittest.TestCase):

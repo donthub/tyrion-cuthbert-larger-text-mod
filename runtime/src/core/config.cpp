@@ -11,10 +11,14 @@
 
 namespace ltm {
 
-const char *const kFeatureKeys[11] = {
-    "dialogue_box", "cross_examination", "story_images", "text_log",
-    "evidence_menu", "pause_when_unfocused", "save_menu",
-    "gamepad_navigation", "selection_border", "evidence_buttons", "skip_seen",
+const char *const kFeatureKeys[5] = {
+    "sizing", "text_log", "pause_when_unfocused", "navigation", "visibility",
+};
+
+const LegacyFeature kLegacyFeatures[9] = {
+    {"sizing", "dialogue_box"},         {"sizing", "cross_examination"}, {"sizing", "story_images"},
+    {"sizing", "evidence_menu"},        {"text_log", "skip_seen"},       {"navigation", "gamepad_navigation"},
+    {"navigation", "evidence_buttons"}, {"visibility", "save_menu"},     {"visibility", "selection_border"},
 };
 
 Settings::Settings() {
@@ -77,6 +81,9 @@ ConfigResult parse_config(const std::string &text) {
     auto warn = [&](const std::string &w) { result.warnings.push_back(w); };
 
     std::set<std::string> feature_keys(std::begin(kFeatureKeys), std::end(kFeatureKeys));
+    std::map<std::string, std::string> legacy;  // legacy key -> its group
+    for (const LegacyFeature &l : kLegacyFeatures) legacy[l.key] = l.group;
+    std::map<std::string, bool> switches;  // feature and legacy keys as read (the last value counts)
     std::set<std::string> seen;
     std::string section;
     size_t pos = 0;
@@ -154,12 +161,18 @@ ConfigResult parse_config(const std::string &text) {
             } else {
                 s.autoplay_delay = d;
             }
-        } else if (section == "features" && feature_keys.count(key)) {
+        } else if (section == "features" && (feature_keys.count(key) || legacy.count(key))) {
+            result.feature_keys_seen.insert(key);
             bool b;
-            if (parse_bool(value, b)) s.features[key] = b;
+            if (parse_bool(value, b)) switches[key] = b;
             else warn(key + ": '" + value + "' is not true/false; using default (true)");
         }
         // Anything else is an unknown key: kept in the file, ignored here.
+    }
+    // A group is on only if all of its keys in the file (group and legacy) are true.
+    for (const auto &sw : switches) {
+        if (sw.second) continue;
+        s.features[feature_keys.count(sw.first) ? sw.first : legacy[sw.first]] = false;
     }
     if (!seen.count("general.scale")) warn("scale is missing; using default (1.5)");
     if (!seen.count("general.opacity")) warn("opacity is missing; using default (0.99)");

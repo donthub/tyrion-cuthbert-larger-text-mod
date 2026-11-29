@@ -50,15 +50,18 @@ Runtime::Runtime(const Settings &settings, Log &log, std::vector<std::unique_ptr
     slots_.push_back(std::move(focus));
     // Controller navigation (FR-UI-51), a global like the focus handling.
     Slot navigation;
-    navigation.key = navigation.config_key = "gamepad_navigation";
+    navigation.key = "gamepad_navigation";
+    navigation.config_key = "navigation";
     slots_.push_back(std::move(navigation));
     // The gold border on the selection (FR-UI-52), kept up to date every frame.
     Slot border;
-    border.key = border.config_key = kSelectionBorder;
+    border.key = kSelectionBorder;
+    border.config_key = "visibility";
     slots_.push_back(std::move(border));
     // Controller buttons of the evidence menu (FR-UI-53), handled by the engine side.
     Slot buttons;
-    buttons.key = buttons.config_key = "evidence_buttons";
+    buttons.key = "evidence_buttons";
+    buttons.config_key = "navigation";
     slots_.push_back(std::move(buttons));
     // Longer autoplay wait (FR-UI-54): a number, off at 0 (the game's own wait).
     Slot delay;
@@ -66,7 +69,8 @@ Runtime::Runtime(const Settings &settings, Log &log, std::vector<std::unique_ptr
     slots_.push_back(std::move(delay));
     // Skipping read text (FR-UI-55), handled by the engine side.
     Slot skip;
-    skip.key = skip.config_key = kSkipSeen;
+    skip.key = kSkipSeen;
+    skip.config_key = "text_log";
     slots_.push_back(std::move(skip));
     for (Slot &slot : slots_) {
         if (slot.unit && slot.unit->always_on()) continue;

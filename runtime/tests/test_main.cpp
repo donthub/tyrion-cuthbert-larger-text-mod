@@ -262,8 +262,32 @@ TEST(config_valid_values) {
     CHECK_NEAR(r.settings.scale, 1.3);
     CHECK_NEAR(r.settings.opacity, 0.0);
     CHECK(!r.settings.feature("text_log"));
-    CHECK(r.settings.feature("story_images"));
+    CHECK(r.settings.feature("sizing"));  // story_images: a key of earlier versions, part of sizing
     CHECK(r.warnings.empty());
+}
+
+TEST(config_legacy_feature_keys) {
+    // Keys of earlier versions: a group is on only if all of its keys in the file are true.
+    ConfigResult r = parse_config(
+        "[features]\ndialogue_box = true\nstory_images = false\nskip_seen = no\ntext_log = true\n"
+        "gamepad_navigation = true\nevidence_buttons = true\nsave_menu = true\nselection_border = 0\n");
+    CHECK(!r.settings.feature("sizing"));
+    CHECK(!r.settings.feature("text_log"));
+    CHECK(r.settings.feature("navigation"));
+    CHECK(!r.settings.feature("visibility"));
+    CHECK(r.settings.feature("pause_when_unfocused"));
+    CHECK(r.warnings.size() == 2);  // scale and opacity missing
+    CHECK(r.feature_keys_seen.count("skip_seen") && r.feature_keys_seen.count("text_log"));
+    CHECK(!r.feature_keys_seen.count("sizing"));
+    // A group key and a legacy key: both count; a repeated key keeps its last value.
+    ConfigResult both = parse_config("[features]\nsizing = true\ncross_examination = false\n");
+    CHECK(!both.settings.feature("sizing"));
+    ConfigResult again = parse_config("[features]\nsizing = false\nsizing = true\n");
+    CHECK(again.settings.feature("sizing"));
+    // An invalid legacy value is ignored, with a warning.
+    ConfigResult bad = parse_config("[general]\nscale = 1.5\nopacity = 1\n[features]\nsave_menu = maybe\n");
+    CHECK(bad.settings.feature("visibility"));
+    CHECK(bad.warnings.size() == 1);
 }
 
 TEST(config_out_of_range_and_malformed) {
@@ -271,7 +295,7 @@ TEST(config_out_of_range_and_malformed) {
     CHECK_NEAR(r.settings.scale, 1.5);
     CHECK_NEAR(r.settings.opacity, 0.99);
     CHECK(r.settings.enabled);
-    CHECK(r.settings.feature("dialogue_box"));
+    CHECK(r.settings.feature("sizing"));
     CHECK(r.warnings.size() == 6);
     ConfigResult limits = parse_config("[general]\nscale = 1.1\nopacity = 1\n");
     CHECK_NEAR(limits.settings.scale, 1.1);
@@ -543,17 +567,21 @@ TEST(feature_switch_off_changes_only_that_feature) {
 TEST(dialogue_text_fit_variants) {
     FakeUi ui;
     MemLog log;
-    Settings s = settings();
-    s.features["cross_examination"] = false;
-    Runtime rt(s, log);
+    Runtime rt(settings(), log);
     Node *nar = make_box(ui, Box::Narrator);
     rt.on_instance(ui, Target::DialogueBox, nar);
     CHECK_NEAR(ui.path(nar, "Container/Dialogue")->comps[Comp::Stm][Prop::StmBestFit], 6);
-    // Cross-examination off: its text is not touched either.
+    // Sizing off: the testimony text is not touched either.
+    MemLog off_log;
+    Settings s = settings();
+    s.features["sizing"] = false;
+    Runtime off_rt(s, off_log);
+    off_rt.report_disabled();
     Node *t = make_box(ui, Box::Testimony);
-    rt.on_instance(ui, Target::DialogueBox, t);
+    off_rt.on_instance(ui, Target::DialogueBox, t);
     CHECK_NEAR(ui.path(t, "Container/Dialogue")->comps[Comp::Stm][Prop::StmBestFit], 0);
-    CHECK(log.has("FEATURE cross_examination_text_fit disabled") || !log.has("cross_examination_text_fit applied"));
+    CHECK(off_log.has("FEATURE cross_examination_text_fit disabled"));
+    CHECK(off_log.has("FEATURE cross_examination disabled"));
 
     // A game that already fits or pages its text: only the fitting is skipped.
     FakeUi ui2;
@@ -936,7 +964,7 @@ TEST(evidence_menu_switch_covers_the_popup) {
     FakeUi ui;
     MemLog log;
     Settings st = settings();
-    st.features["evidence_menu"] = false;
+    st.features["sizing"] = false;
     Runtime rt(st, log);
     rt.report_disabled();
     Node *menu = make_menu(ui);
@@ -971,7 +999,7 @@ TEST(destroyed_instances_are_released) {
     FakeUi ui;
     MemLog log;
     Settings st = settings();
-    st.features["selection_border"] = false;  // it wants every frame
+    st.features["visibility"] = false;  // the selection border wants every frame
     Runtime rt(st, log);
     Node *menu = make_menu(ui);
     rt.on_instance(ui, Target::ItemMenu, menu);
@@ -1028,24 +1056,20 @@ TEST(global_feature_reporting) {
     rt.global_failed("pause_when_unfocused", "icall missing");
     CHECK(!rt.global_enabled("pause_when_unfocused"));
     CHECK(log.has("FEATURE pause_when_unfocused failed: icall missing"));
-    // Directional navigation: on by default, off with its own switch.
+    // Directional navigation and the evidence menu's controller buttons: on by
+    // default, off with the Navigation switch.
     CHECK(rt.global_enabled("gamepad_navigation"));
+    CHECK(rt.global_enabled("evidence_buttons"));
     Settings off = settings();
-    off.features["gamepad_navigation"] = false;
+    off.features["navigation"] = false;
     MemLog off_log;
     Runtime off_rt(off, off_log);
     off_rt.report_disabled();
     CHECK(!off_rt.global_enabled("gamepad_navigation"));
+    CHECK(!off_rt.global_enabled("evidence_buttons"));
     CHECK(off_log.has("FEATURE gamepad_navigation disabled"));
-    // The evidence menu's controller buttons: likewise.
-    CHECK(rt.global_enabled("evidence_buttons"));
-    CHECK(off_rt.global_enabled("evidence_buttons"));
-    off.features["evidence_buttons"] = false;
-    MemLog buttons_log;
-    Runtime buttons_rt(off, buttons_log);
-    buttons_rt.report_disabled();
-    CHECK(!buttons_rt.global_enabled("evidence_buttons"));
-    CHECK(buttons_log.has("FEATURE evidence_buttons disabled"));
+    CHECK(off_log.has("FEATURE evidence_buttons disabled"));
+    CHECK(off_rt.global_enabled("skip_seen"));
     // The autoplay delay: on with any extra time, off at 0 (the game's own wait).
     CHECK(rt.global_enabled("autoplay_delay"));
     Settings no_delay = settings();
@@ -1055,10 +1079,10 @@ TEST(global_feature_reporting) {
     delay_rt.report_disabled();
     CHECK(!delay_rt.global_enabled("autoplay_delay"));
     CHECK(delay_log.has("FEATURE autoplay_delay disabled"));
-    // Skipping read text: on by default, off with its own switch.
+    // Skipping read text: on by default, off with the Text Log switch.
     CHECK(rt.global_enabled("skip_seen"));
     Settings no_skip = settings();
-    no_skip.features["skip_seen"] = false;
+    no_skip.features["text_log"] = false;
     MemLog skip_log;
     Runtime skip_rt(no_skip, skip_log);
     skip_rt.report_disabled();
@@ -1104,14 +1128,14 @@ TEST(config_update_keeps_comments_and_layout) {
 
 TEST(config_update_adds_missing_keys_and_sections) {
     std::string out = update_config("[general]\nscale = 1.5\n; trailing comment\n\n[other]\nx = 1",
-                                    {{"general", "opacity", "0.5"}, {"features", "story_images", "false"},
+                                    {{"general", "opacity", "0.5"}, {"features", "sizing", "false"},
                                      {"other", "y", "2"}});
     CHECK(out == "[general]\nscale = 1.5\nopacity = 0.5\n; trailing comment\n\n[other]\nx = 1\ny = 2\n"
-                 "\n[features]\nstory_images = false\n");
+                 "\n[features]\nsizing = false\n");
     CHECK(update_config("", {{"general", "enabled", "false"}}) == "\n[general]\nenabled = false\n");
     ConfigResult r = parse_config(out);
     CHECK_NEAR(r.settings.opacity, 0.5);
-    CHECK(!r.settings.feature("story_images"));
+    CHECK(!r.settings.feature("sizing"));
 }
 
 TEST(config_format_number_like_the_installer) {
@@ -1265,32 +1289,40 @@ TEST(settings_tab_added_after_workshop_once) {
     auto tabs = ui.settings_tabs(menu);
     CHECK(tabs.size() == 3 && tabs.back() == "LTM Mod");
 
-    // The template: header, seven full rows and one with the last setting, the
-    // description, the note; every setting navigable.
+    // The template: header, four full rows and one with the last setting, the
+    // description (with the note); every setting navigable.
     Node *tmpl = ui.N(ui.settings_tab_prefab(menu, "LTM Mod"));
     CHECK(ui.find(tmpl, "Tab Header") && ui.N(ui.find(tmpl, "Tab Header"))->text == "Mod");
     CHECK(!ui.N(ui.find(tmpl, "Tab Header"))->comps.count(Comp::LocalizedText));
-    CHECK(ui.child_count(tmpl) == 11);
-    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 8")) == 1);
-    Node *skip_row = ui.N(ui.find(tmpl, "LTM Row 8/LTM skip_seen"));
-    CHECK(skip_row && ui.N(ui.find(skip_row, "Title"))->text == "Skip");
-    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 7")) == 2);
-    Node *evidence = ui.N(ui.find(tmpl, "LTM Row 7/LTM evidence_buttons"));
-    CHECK(evidence && ui.N(ui.find(evidence, "Title"))->text == "Evidence Buttons");
-    Node *delay = ui.N(ui.find(tmpl, "LTM Row 7/LTM autoplay_delay"));
+    CHECK(ui.child_count(tmpl) == 7);
+    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 5")) == 1);
+    Node *delay = ui.N(ui.find(tmpl, "LTM Row 4/LTM autoplay_delay"));
     CHECK(delay && ui.N(ui.find(delay, "Title"))->text == "Autoplay Delay");
-    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 6")) == 2 && ui.find(tmpl, "LTM Row 6/LTM selection_border"));
-    Node *navigation = ui.N(ui.find(tmpl, "LTM Row 6/LTM gamepad_navigation"));
+    Node *sizing = ui.N(ui.find(tmpl, "LTM Row 2/LTM sizing"));
+    CHECK(sizing && ui.N(ui.find(sizing, "Title"))->text == "Sizing");
+    // Left column: the switches; right column: the other settings.
+    for (const char *left : {"LTM Row 1/LTM enabled", "LTM Row 2/LTM sizing", "LTM Row 3/LTM navigation",
+                             "LTM Row 4/LTM text_log", "LTM Row 5/LTM visibility"})
+        CHECK(ui.find(tmpl, left) && ui.sibling_index(ui.find(tmpl, left)) == 0);
+    for (const char *right : {"LTM Row 1/LTM pause_when_unfocused", "LTM Row 2/LTM scale", "LTM Row 3/LTM opacity",
+                              "LTM Row 4/LTM autoplay_delay"})
+        CHECK(ui.find(tmpl, right) && ui.sibling_index(ui.find(tmpl, right)) == 1);
+    Node *text_log = ui.N(ui.find(tmpl, "LTM Row 4/LTM text_log"));
+    CHECK(text_log && ui.N(ui.find(text_log, "Title"))->text == "Text Log");
+    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 4")) == 2);
+    Node *navigation = ui.N(ui.find(tmpl, "LTM Row 3/LTM navigation"));
     CHECK(navigation && ui.N(ui.find(navigation, "Title"))->text == "Navigation");
-    CHECK(ui.find(tmpl, "LTM Note") != nullptr);
+    Node *visibility = ui.N(ui.find(tmpl, "LTM Row 5/LTM visibility"));
+    CHECK(visibility && ui.N(ui.find(visibility, "Title"))->text == "Visibility");
+    CHECK(ui.find(tmpl, "LTM Note") == nullptr);
     Node *description = ui.N(ui.find(tmpl, "LTM Description"));
     CHECK(description && description->text.empty());
-    CHECK(description && ui.sibling_index(description) + 1 == ui.sibling_index(ui.find(tmpl, "LTM Note")));
-    Node *note = ui.N(ui.find(tmpl, "LTM Note"));
-    CHECK(description && ui.colors[description].r == ui.colors[note].r && ui.colors[description].b == 0.29f);  // gold, as the note
+    CHECK(description && ui.sibling_index(description) + 1 == ui.child_count(tmpl));  // below the rows
+    CHECK(description && ui.colors[description].b == 0.29f);  // gold, as the header
+    CHECK(description && description->comps[Comp::Tmp][Prop::TmpFontSize] == 76 * 0.4);
     CHECK(ui.tab_options[tmpl].size() == mod_controls().size());
-    CHECK(ui.find(tmpl, "LTM Row 1/LTM enabled") && ui.find(tmpl, "LTM Row 5/LTM pause_when_unfocused"));
-    Node *scale_item = ui.N(ui.find(tmpl, "LTM Row 1/LTM scale"));
+    CHECK(ui.find(tmpl, "LTM Row 1/LTM enabled") && ui.find(tmpl, "LTM Row 1/LTM pause_when_unfocused"));
+    Node *scale_item = ui.N(ui.find(tmpl, "LTM Row 2/LTM scale"));
     CHECK(ui.N(ui.find(scale_item, "Title"))->text == "Text Size");
     CHECK((ui.strings[{scale_item, "settingName"}]) == "LTM scale");
     // The game's Gameplay prefab is untouched.
@@ -1325,7 +1357,7 @@ TEST(settings_tab_shows_and_saves_the_config) {
     CHECK(tab != nullptr);
     if (!tab) return;
     rt.on_frame(ui);
-    Node *scale = ui.N(ui.find(tab, "LTM Row 1/LTM scale/Dropdown"));
+    Node *scale = ui.N(ui.find(tab, "LTM Row 2/LTM scale/Dropdown"));
     Node *log_dd = ui.N(ui.find(tab, "LTM Row 4/LTM text_log/Dropdown"));
     Node *enabled = ui.N(ui.find(tab, "LTM Row 1/LTM enabled/Dropdown"));
     CHECK(ui.dropdown_options[scale].size() == 11);  // 1.25 kept as a choice
@@ -1342,6 +1374,9 @@ TEST(settings_tab_shows_and_saves_the_config) {
     rt.on_frame(ui);
     CHECK(description->text.rfind("Description", 0) != 0);  // no prefix
     CHECK(description->text.find("text log") != std::string::npos);
+    const std::string note = std::string("\n") + kModTabNote;  // on its own line, after the description
+    CHECK(description->text.size() > note.size() &&
+          description->text.compare(description->text.size() - note.size(), note.size(), note) == 0);
     ui.selection = ui.N(ui.find(tab, "LTM Row 1/LTM enabled"));
     rt.on_frame(ui);
     CHECK(description->text.find("Master switch") != std::string::npos);
@@ -1370,9 +1405,34 @@ TEST(settings_tab_shows_and_saves_the_config) {
     store.text = "[general]\nscale = 1.1\nopacity = 0.0\n";
     Node *again = ui.load_tab(menu, "LTM Mod", ui.N(ui.find(menu, "Container")));
     rt.on_frame(ui);
-    Node *scale2 = ui.N(ui.find(again, "LTM Row 1/LTM scale/Dropdown"));
+    Node *scale2 = ui.N(ui.find(again, "LTM Row 2/LTM scale/Dropdown"));
     CHECK(ui.dropdown_options[scale2][static_cast<size_t>(ui.prop(scale2, Comp::Dropdown, Prop::DropdownValue))] == "1.1x");
     CHECK(store.writes == 3);
+}
+
+TEST(settings_tab_saves_legacy_keys_of_a_group) {
+    FakeUi ui;
+    MemLog log;
+    MemStore store;
+    store.text = "[general]\nscale = 1.5\nopacity = 0.99\n[features]\ntext_log = true\nskip_seen = false ; old\nsave_menu = false\n";
+    Runtime rt(settings(), log);
+    rt.set_config_store(&store);
+    Node *menu = make_settings_menu(ui);
+    rt.on_instance(ui, Target::SettingsMenu, menu);
+    Node *tab = ui.load_tab(menu, "LTM Mod", ui.N(ui.find(menu, "Container")));
+    CHECK(tab != nullptr);
+    if (!tab) return;
+    rt.on_frame(ui);
+    Node *log_dd = ui.N(ui.find(tab, "LTM Row 4/LTM text_log/Dropdown"));
+    CHECK(ui.prop(log_dd, Comp::Dropdown, Prop::DropdownValue) == 1);  // Off: skip_seen is false
+    ui.prop(log_dd, Comp::Dropdown, Prop::DropdownValue) = 0;
+    rt.on_frame(ui);
+    CHECK(store.writes == 1);
+    // The group's legacy keys in the file follow; other groups' keys stay.
+    CHECK(store.text == "[general]\nscale = 1.5\nopacity = 0.99\n[features]\ntext_log = true\nskip_seen = true ; old\nsave_menu = false\n");
+    ConfigResult r = parse_config(store.text);
+    CHECK(r.settings.feature("text_log"));
+    CHECK(!r.settings.feature("visibility"));
 }
 
 TEST(settings_tab_works_with_the_master_switch_off) {
@@ -1611,7 +1671,7 @@ TEST(selection_border_switched_off) {
     FakeUi ui;
     MemLog log;
     Settings off = settings();
-    off.features["selection_border"] = false;
+    off.features["visibility"] = false;
     Runtime rt(off, log);
     CHECK(!rt.wants_frames());
     CHECK(log.count("selection_border") == 0);
@@ -1660,7 +1720,7 @@ TEST(save_menu_switch_and_mismatch) {
         FakeUi ui;
         MemLog log;
         Settings s = settings();
-        s.features["save_menu"] = false;
+        s.features["visibility"] = false;
         Runtime rt(s, log);
         Node *menu = make_save_menu(ui, {"1:03 - 11/7/2026"});
         rt.on_instance(ui, Target::SaveMenu, menu);
