@@ -270,6 +270,15 @@ double UnityUi::get(Handle go, Comp c, Prop p) {
             bool only_visible = true;
             return unbox<Vector2>(invoke(method(k, "GetRenderedValues", 1, {"System.Boolean"}), comp, {&only_visible})).y;
         }
+        case Prop::TmpLineCount: {
+            Object *info = invoke(method(k, "get_textInfo", 0), comp);
+            if (!info) throw Mismatch("text has no textInfo");
+            FieldInfo *f = il2cpp_class_get_field_from_name(il2cpp_object_get_class(info), "lineCount");
+            if (!f) throw Mismatch("field lineCount is unavailable");
+            int32_t v = 0;
+            il2cpp_field_get_value(info, f, &v);
+            return v;
+        }
         case Prop::TmpLineHeight:
         case Prop::TmpLinePitch: {
             // Measured with sample text at the component's current font and

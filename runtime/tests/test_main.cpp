@@ -755,20 +755,23 @@ TEST(evidence_menu_layout_and_overflow) {
 
     // FR-UI-0d: a long description shrinks so the text ends above where the
     // original description ended: 170 (picture row) + 330 (below it) = 500
-    // from the column's top. With two lines beside the picture (70 units at
-    // lines up to 1.2 * 30.62 apart), that is
-    // 120 + 2 * 1.2 * size + ceil(10 * size) <= 500.5, so about 30.62, below
-    // the enlarged 36 and above the game's own minimum of 18.
+    // from the column's top. With three lines beside the picture (70 units at
+    // lines 1.2 * size apart, for sizes from about 19.3 to 28.9), and the
+    // continuation's ten lines sized by their line boxes (not their smaller
+    // ink, fake: size per line), that is
+    // 120 + 3 * 1.2 * size + ceil(10 * 1.2 * size + 0.5) <= 500.5, so about
+    // 24.29, below the enlarged 36 and above the game's own minimum of 18.
     cont->text_lines = 10;
     head->comps[Comp::Button];  // new text
     rt.on_frame(ui);
     double fitted = head->comps[Comp::Tmp][Prop::TmpFontSize];
-    CHECK(fitted <= 30.63 && fitted > 30.62 - 0.5);
+    CHECK(fitted <= 24.30 && fitted > 24.29 - 0.5);
     CHECK_NEAR(cont->comps[Comp::Tmp][Prop::TmpFontSize], fitted);  // same size in both parts
     CHECK_NEAR(probe->comps[Comp::Tmp][Prop::TmpFontSize], fitted);
-    CHECK_NEAR(cont->rect.sizeDelta.y, std::ceil(10 * fitted));
-    CHECK_NEAR(cont->rect.anchoredPosition.y, -120 - 2 * 1.2 * fitted);
-    CHECK(120 + 2 * 1.2 * fitted + std::ceil(10 * fitted) <= 500.5);
+    double cont_h = std::ceil(10 * 1.2 * fitted + 0.5);
+    CHECK_NEAR(cont->rect.sizeDelta.y, cont_h);
+    CHECK_NEAR(cont->rect.anchoredPosition.y, -120 - 3 * 1.2 * fitted);
+    CHECK(120 + 3 * 1.2 * fitted + cont_h <= 500.5);
     // Far too long: never below the game's own minimum.
     cont->text_lines = 40;
     head->comps[Comp::AspectFitter];
@@ -874,7 +877,8 @@ TEST(evidence_notification_layout) {
     // FR-UI-35/0d: with a detail row again, the panel grows down from 82.5 %
     // of the screen and has 891 - 14 = 877 units, all of it the picture row,
     // which holds the text below the picture and its padding:
-    // 295 + ceil(13 * size) <= 877.5 up to a size of about 44.77.
+    // 295 + ceil(13 * 1.2 * size + 0.5) <= 877.5 (the continuation's line
+    // boxes) up to a size of about 37.27.
     ui.path(row0, "Item Field Names")->comps[Comp::Tmp][Prop::TmpFontSize] = 60;
     ui.path(row0, "Item Field Values")->comps[Comp::Tmp][Prop::TmpFontSize] = 60;
     ui.overflowing.insert(head);
@@ -884,10 +888,10 @@ TEST(evidence_notification_layout) {
     CHECK(cont->active);
     CHECK_NEAR(fields->rect.sizeDelta.y, 72);
     double fitted = head->comps[Comp::Tmp][Prop::TmpFontSize];
-    CHECK(fitted <= 44.77 && fitted > 44.77 - 0.5);
+    CHECK(fitted <= 37.28 && fitted > 37.27 - 0.5);
     CHECK_NEAR(cont->comps[Comp::Tmp][Prop::TmpFontSize], fitted);
     CHECK_NEAR(cont->rect.anchoredPosition.y, -295);
-    CHECK_NEAR(top->rect.sizeDelta.y, 295 + std::ceil(13 * fitted));
+    CHECK_NEAR(top->rect.sizeDelta.y, 295 + std::ceil(13 * 1.2 * fitted + 0.5));
     CHECK(top->rect.sizeDelta.y <= 877.5);
     // Short text keeps the enlarged size; far too long stops at the original 24.
     cont->text_lines = 2;

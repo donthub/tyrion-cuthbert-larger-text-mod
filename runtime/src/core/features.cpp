@@ -501,14 +501,19 @@ const char *const kContinuationName = "LTM Description Continuation";
 const char *const kProbeName = "LTM Line Probe";
 
 // Shows the continuation only while there is overflow and sizes it to the
-// rendered overflow text. Returns its height (0 when hidden).
-float sync_continuation(Ui &ui, Handle head, Handle continuation) {
+// overflow text's lines (`single` line height, `pitch` between lines), as the
+// head is, not to the glyphs' ink, which ends above the line box when the last
+// line has no descenders. Returns its height (0 when hidden).
+float sync_continuation(Ui &ui, Handle head, Handle continuation, float single, float pitch) {
     ui.update_text(head, Comp::Tmp);
     bool overflow = ui.get(head, Comp::Tmp, Prop::TmpOverflowing) != 0.0;
     if (ui.active_self(continuation) != overflow) ui.set_active(continuation, overflow);
     if (!overflow) return 0.0f;
     ui.update_text(continuation, Comp::Tmp);
-    float h = std::ceil(sane_height(ui.get(continuation, Comp::Tmp, Prop::TmpRenderedHeight)));
+    int lines = static_cast<int>(ui.get(continuation, Comp::Tmp, Prop::TmpLineCount));
+    float boxed = lines > 0 ? single + pitch * static_cast<float>(lines - 1) + 0.5f : 0.0f;
+    float inked = sane_height(ui.get(continuation, Comp::Tmp, Prop::TmpRenderedHeight));
+    float h = std::ceil(std::max(boxed, inked));
     RectData r = ui.rect(continuation);
     if (!near(r.sizeDelta.y, h, 0.5f)) {
         r.sizeDelta.y = h;
@@ -660,7 +665,7 @@ float flow_description(Ui &ui, Handle head, Handle continuation, Handle probe, f
         r.sizeDelta.x = extra_width;
         ui.set_rect(continuation, r);
     }
-    float cont_h = sync_continuation(ui, head, continuation);
+    float cont_h = sync_continuation(ui, head, continuation, single, pitch);
     if (cont_h > 0.0f) return -cont_y + cont_h;
     if (lines == 0) return 0.0f;  // nothing beside the picture and no overflow: no text
     return -y + std::min(head_h, std::ceil(sane_height(ui.get(head, Comp::Tmp, Prop::TmpPreferredHeight))));

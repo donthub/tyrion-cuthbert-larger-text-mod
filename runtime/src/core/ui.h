@@ -85,7 +85,8 @@ enum class Prop {
     TmpCharacterSpacing,
     TmpOverflowMode,
     TmpPreferredHeight,  // read-only, for the current rect width
-    TmpRenderedHeight,   // read-only, after a mesh update
+    TmpRenderedHeight,   // read-only, after a mesh update: ink bounds of the glyphs
+    TmpLineCount,        // read-only, after a mesh update: lines shown
     TmpOverflowing,      // read-only
     TmpLineHeight,       // read-only: height of one line, incl. margins
     TmpLinePitch,        // read-only: baseline distance of wrapped lines
