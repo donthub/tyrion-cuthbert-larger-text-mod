@@ -1209,6 +1209,13 @@ void install_evidence_buttons() {
 // list's "Menus" option, and B ("Cancel") presses the shown back or cancel
 // button, as A on that button would (Button.OnSubmit). Keyboard and mouse are
 // unchanged. Reported as investigation_shortcuts ([features] navigation).
+//
+// The same tick keeps the choice's option used last (FR-UI-51c, core/navigation
+// OptionMemory): when the selection comes back to the choice, the option
+// selected before it left (not Menus when Start opened it) is selected again with
+// EventSystem.SetSelectedGameObject. Travelling (MoveLocationMenu.Travel) and
+// loading or starting a game forget it, through the shared story detours.
+// Reported as investigation_selection ([features] navigation).
 
 enum class Screen { None, Options, Move, Choice };
 
@@ -1226,6 +1233,10 @@ struct Investigation {
     // The screen that had the focus in the previous Unity frame, and that frame.
     int previous_screen_id = 0, frame = -1;
     std::string logged_options;  // the option names last logged
+    // FR-UI-51c: set when what the option memory uses is resolved.
+    bool selection_ready = false;
+    Class *event_system = nullptr;
+    nav::OptionMemory memory;
 };
 Investigation g_inv;
 
@@ -1314,8 +1325,58 @@ Object *screen_of(Handle selected, Screen &kind) {
     return nullptr;
 }
 
+bool shortcuts_on() { return g_inv.ready && g_runtime->global_enabled(kInvestigationShortcuts); }
+bool selection_on() { return g_inv.selection_ready && g_runtime->global_enabled(kInvestigationSelection); }
+
+// The option memory's step (FR-UI-51c), once per Unity frame: `selected` is the
+// selection, on the choice when g_inv.screen says so.
+void remember_option(Handle selected) {
+    if (!selection_on()) return;
+    try {
+        bool in_list = selected && g_inv.screen_id && g_inv.screen == Screen::Options;
+        std::vector<std::string> names;
+        std::vector<Object *> buttons;
+        std::string current;
+        if (in_list) {
+            Screen kind = Screen::None;
+            Object *screen = screen_of(selected, kind);
+            in_list = screen && kind == Screen::Options;
+            if (in_list) options_of(screen, names, buttons);
+            for (size_t i = 0; i < buttons.size() && current.empty(); ++i) {
+                Handle go = g_ui->game_object_of(buttons[i]);
+                if (go && is_below(selected, go)) current = names[i];
+            }
+        }
+        int i = g_inv.memory.frame(in_list, current, names);
+        if (i < 0) return;
+        Handle target = g_ui->game_object_of(buttons[static_cast<size_t>(i)]);
+        if (!target) return;
+        g_log.write(Level::Debug, "investigation: back on the choice, selecting '" + names[static_cast<size_t>(i)] + "'");
+        il2cpp::GCHandle handle = il2cpp::il2cpp_gchandle_new(static_cast<Object *>(target), false);
+        g_deferred.push_back([handle] {
+            Object *go = il2cpp::il2cpp_gchandle_get_target(handle);
+            il2cpp::il2cpp_gchandle_free(handle);
+            if (!go || !g_ui->alive(go) || !g_ui->active_in_hierarchy(go)) return;
+            try {
+                Object *system = invoke(method(g_inv.event_system, "get_current", 0), nullptr);
+                if (!system) return;
+                invoke(method(g_inv.event_system, "SetSelectedGameObject", 1, {"UnityEngine.GameObject"}), system, {go});
+            } catch (const std::exception &e) {
+                g_inv.selection_ready = false;
+                g_runtime->global_failed(kInvestigationSelection, e.what());
+            }
+        });
+    } catch (const std::exception &e) {
+        // Only the option memory stops; the shortcuts stay.
+        g_inv.selection_ready = false;
+        g_runtime->global_failed(kInvestigationSelection, e.what());
+    }
+}
+
 void investigation_frame() {
-    if (!g_inv.ready || !g_runtime->global_enabled(kInvestigationShortcuts)) return;
+    bool shortcuts = shortcuts_on();
+    if (!shortcuts && !selection_on()) return;
+    bool tracked = false;  // past the part both features use
     try {
         // The frame callback can run more than once per Unity frame; the
         // buttons are read once per frame, so a press acts once.
@@ -1327,6 +1388,7 @@ void investigation_frame() {
         Handle selected = g_ui->selected();
         if (!selected) {
             g_inv.selected_id = g_inv.screen_id = 0;
+            remember_option(nullptr);
             return;
         }
         int id = g_ui->instance_id(selected);
@@ -1336,7 +1398,9 @@ void investigation_frame() {
             Handle screen = g_ui->game_object_of(screen_of(selected, g_inv.screen));
             g_inv.screen_id = screen ? g_ui->instance_id(screen) : 0;
         }
-        if (!g_inv.screen_id) return;
+        tracked = true;
+        remember_option(selected);
+        if (!shortcuts || !g_inv.screen_id) return;
         g_inv.previous_screen_id = g_inv.screen_id;
         // Only on a screen that already had the focus last frame: a menu closed
         // with Start or B this frame must not press here as well.
@@ -1371,31 +1435,79 @@ void investigation_frame() {
             g_log.write(Level::Debug, "investigation: options " + (all.empty() ? std::string("none") : all));
         }
         int i = nav::shortcut_target(names, "Menus");
+        // The option memory keeps the option selected before (FR-UI-51c).
         if (i >= 0) press(buttons[static_cast<size_t>(i)], "Start: Menus");
     } catch (const std::exception &e) {
-        // Only the shortcuts stop; the directional navigation stays.
+        // Only these features stop; the directional navigation stays. An error
+        // while finding the screen stops both, one while reading Start or B
+        // only the shortcuts.
+        if (g_inv.ready) g_runtime->global_failed(kInvestigationShortcuts, e.what());
         g_inv.ready = false;
-        g_runtime->global_failed(kInvestigationShortcuts, e.what());
+        if (!tracked) {
+            if (g_inv.selection_ready) g_runtime->global_failed(kInvestigationSelection, e.what());
+            g_inv.selection_ready = false;
+        }
     }
 }
 
-// Resolves what the shortcuts use; without it they stay off (reported) and the
-// directional navigation is unaffected.
+bool install_story_hooks(std::string &travel_reason);
+void install_shortcuts();
+
+// Resolves what the shortcuts (FR-UI-51a) and the option memory (FR-UI-51c)
+// use; either stays off without its part (reported), and the directional
+// navigation is unaffected.
 void install_investigation() {
-    if (!g_runtime->global_enabled(kInvestigationShortcuts)) return;
+    bool shortcuts = g_runtime->global_enabled(kInvestigationShortcuts);
+    bool selection = g_runtime->global_enabled(kInvestigationSelection);
+    if (!shortcuts && !selection) return;
     Investigation &v = g_inv;
-    auto unavailable = [](const std::string &reason) { g_runtime->global_failed(kInvestigationShortcuts, reason); };
+    auto both = [&](const std::string &reason) {
+        if (shortcuts) g_runtime->global_failed(kInvestigationShortcuts, reason);
+        if (selection) g_runtime->global_failed(kInvestigationSelection, reason);
+    };
+    // What both use: the screens, the options and the frame count.
     v.button = g_classes->comp[static_cast<int>(Comp::Button)];
     Class *list = g_classes->comp[static_cast<int>(Comp::OptionButtonList)];
     Class *move = g_classes->comp[static_cast<int>(Comp::MoveLocationMenu)];
     Class *choice = g_classes->comp[static_cast<int>(Comp::BasicDialogueChoice)];
     Class *option = engine::find_class("Courtroom", "OptionButton");
+    v.time = engine::find_class("UnityEngine", "Time");
+    auto field = [](Class *k, const char *name) { return il2cpp::il2cpp_class_get_field_from_name(k, name); };
+    if (!v.button || !list || !move || !choice || !option || !v.time) return both("a game or Unity class is missing");
+    v.option_buttons = field(list, "optionButtons");
+    v.option_name = field(option, "optionName");
+    v.option_object = field(option, "gameObj");
+    if (!v.option_buttons || !v.option_name) return both("a field of the investigation choice is missing");
+    if (!engine::find_method(v.time, "get_frameCount", 0) ||
+        !engine::find_method(g_classes->GameObject, "GetComponent", 1, {"System.Type"}))
+        return both("a method the investigation features call is missing");
+    if (selection) {
+        v.event_system = engine::find_class("UnityEngine.EventSystems", "EventSystem");
+        if (!v.event_system || !engine::find_method(v.event_system, "get_current", 0) ||
+            !engine::find_method(v.event_system, "SetSelectedGameObject", 1, {"UnityEngine.GameObject"})) {
+            g_runtime->global_failed(kInvestigationSelection, "EventSystem.SetSelectedGameObject is unavailable");
+        } else {
+            std::string reason;
+            if (!install_story_hooks(reason))
+                g_log.write(Level::Warn, "investigation_selection: travelling isn't noticed: " + reason);
+            v.selection_ready = true;
+            g_runtime->global_applied(kInvestigationSelection);
+        }
+    }
+    if (shortcuts) install_shortcuts();
+}
+
+// The shortcuts' own part of install_investigation.
+void install_shortcuts() {
+    Investigation &v = g_inv;
+    auto unavailable = [](const std::string &reason) { g_runtime->global_failed(kInvestigationShortcuts, reason); };
+    Class *move = g_classes->comp[static_cast<int>(Comp::MoveLocationMenu)];
+    Class *choice = g_classes->comp[static_cast<int>(Comp::BasicDialogueChoice)];
     Class *mode = engine::find_class("UIBase", "ControllerModeHandler");
     v.re_input = engine::find_class("Rewired", "ReInput");
     v.player = engine::find_class("Rewired", "Player");
-    v.time = engine::find_class("UnityEngine", "Time");
-    if (!v.button || !list || !move || !choice || !option || !mode || !v.re_input || !v.player || !v.time) {
-        unavailable("a game, Unity or Rewired class is missing");
+    if (!mode || !v.re_input || !v.player) {
+        unavailable("a game or Rewired class is missing");
         return;
     }
     const MethodInfo *get_players = engine::find_method(v.re_input, "get_players", 0);
@@ -1406,21 +1518,18 @@ void install_investigation() {
     const il2cpp::Type *type = il2cpp::il2cpp_method_get_return_type(get_players);
     v.player_helper = type ? il2cpp::il2cpp_class_from_type(type) : nullptr;
     auto field = [](Class *k, const char *name) { return il2cpp::il2cpp_class_get_field_from_name(k, name); };
-    v.option_buttons = field(list, "optionButtons");
-    v.option_name = field(option, "optionName");
-    v.option_object = field(option, "gameObj");
     v.cancel_button = field(move, "cancelButton");
     v.back_button = field(choice, "backButton");
     v.mode_instance = field(mode, "instance");
     v.mode_active = field(mode, "controllerActive");
     bool mode_ok = v.mode_active && (is_static(v.mode_active) || (v.mode_instance && is_static(v.mode_instance)));
-    if (!v.option_buttons || !v.option_name || !v.cancel_button || !v.back_button || !mode_ok) {
+    if (!v.cancel_button || !v.back_button || !mode_ok) {
         unavailable("a field the shortcuts read is missing");
         return;
     }
     if (!v.player_helper || !engine::find_method(v.player_helper, "GetPlayer", 1, {"System.String"}) ||
         !engine::find_method(v.player, "GetButtonDown", 1, {"System.String"}) ||
-        !engine::find_method(v.button, "OnSubmit", 1) || !engine::find_method(v.time, "get_frameCount", 0)) {
+        !engine::find_method(v.button, "OnSubmit", 1)) {
         unavailable("a method the shortcuts call is missing");
         return;
     }
@@ -2119,8 +2228,7 @@ struct PsychFix {
     const MethodInfo *load = nullptr, *start_coroutine = nullptr, *find_first = nullptr, *get_name = nullptr,
                      *display_name = nullptr;
     void *load_original = nullptr, *insight_original = nullptr, *progress_original = nullptr,
-         *unload_original = nullptr, *travel_original = nullptr, *project_original = nullptr,
-         *fresh_original = nullptr, *save_original = nullptr, *load_state_original = nullptr;
+         *unload_original = nullptr, *save_original = nullptr, *load_state_original = nullptr;
     bool ready = false;
 };
 PsychFix g_psych;
@@ -2187,12 +2295,11 @@ void psych_unload(const MethodInfo *mi) {
     reinterpret_cast<void (*)(const MethodInfo *)>(g_psych.unload_original)(mi);
 }
 
-void psych_travel(Object *self, int32_t index, const MethodInfo *mi) {
+void psych_travel(Object *self, int32_t index) {
     psych_note([&] {
         g_psych.tracker.travel(location_name(self, index));
         g_log.write(Level::Debug, "psych_profile: moving to '" + g_psych.tracker.location() + "'");
     });
-    reinterpret_cast<void (*)(Object *, int32_t, const MethodInfo *)>(g_psych.travel_original)(self, index, mi);
 }
 
 void psych_reset() {
@@ -2209,16 +2316,75 @@ void psych_reset() {
     });
 }
 
-Object *psych_project(Object *self, String *name, const MethodInfo *mi) {
-    psych_reset();
-    return reinterpret_cast<Object *(*)(Object *, String *, const MethodInfo *)>(g_psych.project_original)(self, name, mi);
+// --- story detours, shared by FR-UI-51c and FR-UI-56 --------------------------------
+// MinHook detours a method once, so travelling and loading or starting a game
+// are noticed here and passed on to the features that want them.
+
+struct StoryHooks {
+    bool tried = false, travel = false;
+    std::string travel_reason;  // why Travel isn't detoured
+    void *travel_original = nullptr, *project_original = nullptr, *fresh_original = nullptr;
+};
+StoryHooks g_story;
+
+// Travelling, loading or starting a game: the investigation choice starts
+// from the game's default again (FR-UI-51c).
+void forget_option(const char *why) {
+    if (!selection_on() || g_inv.memory.remembered().empty()) return;
+    g_inv.memory.forget();
+    g_log.write(Level::Debug, std::string("investigation: ") + why + ", the choice's option is forgotten");
 }
 
-Object *psych_fresh(Object *self, String *name, float fade, const MethodInfo *mi) {
+void story_travel(Object *self, int32_t index, const MethodInfo *mi) {
+    forget_option("travelling");
+    psych_travel(self, index);
+    reinterpret_cast<void (*)(Object *, int32_t, const MethodInfo *)>(g_story.travel_original)(self, index, mi);
+}
+
+Object *story_project(Object *self, String *name, const MethodInfo *mi) {
+    forget_option("game loaded");
+    psych_reset();
+    return reinterpret_cast<Object *(*)(Object *, String *, const MethodInfo *)>(g_story.project_original)(self, name, mi);
+}
+
+Object *story_fresh(Object *self, String *name, float fade, const MethodInfo *mi) {
+    forget_option("game started");
     psych_note([] { g_psych.loaded_save = {}; });  // a new game: no save
     psych_reset();
-    return reinterpret_cast<Object *(*)(Object *, String *, float, const MethodInfo *)>(g_psych.fresh_original)(
+    return reinterpret_cast<Object *(*)(Object *, String *, float, const MethodInfo *)>(g_story.fresh_original)(
         self, name, fade, mi);
+}
+
+bool detour(const MethodInfo *m, const char *where, const char *ret, void *replacement, void **original,
+            std::string &reason);
+
+// Installs the story detours once; whether Travel is detoured (else the reason).
+// Loading and starting a game are optional (logged when missing).
+bool install_story_hooks(std::string &travel_reason) {
+    StoryHooks &k = g_story;
+    if (!k.tried) {
+        k.tried = true;
+        Class *move = g_classes->comp[static_cast<int>(Comp::MoveLocationMenu)];
+        Class *state = engine::find_class("VisualNovel", "GameStateHandler");
+        std::string reason;
+        k.travel = move && detour(engine::find_method(move, "Travel", 1, {"System.Int32"}), "MoveLocationMenu.Travel",
+                                  "System.Void", reinterpret_cast<void *>(&story_travel), &k.travel_original, reason);
+        if (!k.travel) k.travel_reason = move ? reason : "MoveLocationMenu not found";
+        if (!state) {
+            g_log.write(Level::Warn, "story: GameStateHandler not found; loading or starting a game isn't noticed");
+        } else {
+            if (!detour(engine::find_method(state, "LoadYarnProject", 1, {"System.String"}),
+                        "GameStateHandler.LoadYarnProject", nullptr, reinterpret_cast<void *>(&story_project),
+                        &k.project_original, reason))
+                g_log.write(Level::Warn, "story: " + reason);
+            if (!detour(engine::find_method(state, "StartFreshYarnProject", 2, {"System.String", "System.Single"}),
+                        "GameStateHandler.StartFreshYarnProject", nullptr, reinterpret_cast<void *>(&story_fresh),
+                        &k.fresh_original, reason))
+                g_log.write(Level::Warn, "story: " + reason);
+        }
+    }
+    travel_reason = k.travel_reason;
+    return k.travel;
 }
 
 // A save is written: remembered when the bar is shown.
@@ -2376,21 +2542,14 @@ void install_psych_profile() {
                      &p.progress_original, reason) &&
               detour(engine::find_method(bars, "UnloadProgressBar", 0), "ProgressBars.UnloadProgressBar", "System.Void",
                      reinterpret_cast<void *>(&psych_unload), &p.unload_original, reason) &&
-              detour(engine::find_method(move, "Travel", 1, {"System.Int32"}), "MoveLocationMenu.Travel", "System.Void",
-                     reinterpret_cast<void *>(&psych_travel), &p.travel_original, reason);
+              install_story_hooks(reason);
     if (!ok) {
         // Detours installed so far stay harmless: the tracker is never ready.
         return fail(reason);
     }
-    // Starting or loading a game forgets the locations; without these, a
-    // location keeps its bar for the rest of the session (logged, the fix stays on).
-    if (!detour(engine::find_method(p.state, "LoadYarnProject", 1, {"System.String"}), "GameStateHandler.LoadYarnProject",
-                nullptr, reinterpret_cast<void *>(&psych_project), &p.project_original, reason))
-        g_log.write(Level::Warn, "psych_profile: " + reason);
-    if (!detour(engine::find_method(p.state, "StartFreshYarnProject", 2, {"System.String", "System.Single"}),
-                "GameStateHandler.StartFreshYarnProject", nullptr, reinterpret_cast<void *>(&psych_fresh),
-                &p.fresh_original, reason))
-        g_log.write(Level::Warn, "psych_profile: " + reason);
+    // Starting or loading a game forgets the locations (install_story_hooks);
+    // without those detours, a location keeps its bar for the rest of the
+    // session (logged, the fix stays on).
     // Saves made with the bar shown (logged when unavailable: then only Move is fixed).
     std::string text;
     if (GetFileAttributesW(p.file.c_str()) != INVALID_FILE_ATTRIBUTES && !read_file(p.file, text))

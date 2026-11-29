@@ -1076,6 +1076,7 @@ TEST(global_feature_reporting) {
     // (a game fix) stays.
     CHECK(rt.global_enabled("gamepad_navigation"));
     CHECK(rt.global_enabled("investigation_shortcuts"));
+    CHECK(rt.global_enabled("investigation_selection"));
     CHECK(rt.global_enabled("evidence_buttons"));
     Settings off = settings();
     off.features["navigation"] = false;
@@ -1084,6 +1085,8 @@ TEST(global_feature_reporting) {
     off_rt.report_disabled();
     CHECK(off_rt.global_enabled("gamepad_navigation"));
     CHECK(!off_rt.global_enabled("investigation_shortcuts"));
+    CHECK(!off_rt.global_enabled("investigation_selection"));
+    CHECK(off_log.has("FEATURE investigation_selection disabled"));
     CHECK(!off_rt.global_enabled("evidence_buttons"));
     CHECK(off_log.has("FEATURE investigation_shortcuts disabled"));
     CHECK(off_log.has("FEATURE evidence_buttons disabled"));
@@ -1120,6 +1123,7 @@ TEST(global_feature_reporting) {
     CHECK(fixes_log.has("FEATURE text_log_line_restore disabled"));
     CHECK(fixes_rt.global_enabled("skip_seen"));
     CHECK(fixes_rt.global_enabled("investigation_shortcuts"));
+    CHECK(fixes_rt.global_enabled("investigation_selection"));
     CHECK(fixes_rt.global_enabled("evidence_buttons"));
 }
 
@@ -2017,6 +2021,88 @@ TEST(investigation_shortcut_targets_the_named_option) {
     CHECK(nav::shortcut_target({"Menu"}, "Menus") == -1);
     CHECK(nav::shortcut_target({"Backstory"}, "Back") == -1);
     CHECK(nav::shortcut_target({"Topic", "<b>Back</b>"}, "Back") == 1);  // a shown text with tags
+}
+
+TEST(investigation_choice_keeps_the_option_used_last) {
+    const std::vector<std::string> shown = {"Examine", "Talk", "Move", "Present", "Menus"};
+    nav::OptionMemory m;
+    // The game's default first, then the player moves to Talk: no restore.
+    CHECK(m.frame(true, "Examine", shown) == -1);
+    CHECK(m.frame(true, "Talk", shown) == -1);
+    CHECK(m.remembered() == "Talk");
+    // Talk opens its topics; Back returns with the game's default selected.
+    CHECK(m.frame(false, "", shown) == -1);
+    CHECK(m.frame(true, "Examine", shown) == 1);
+    CHECK(m.frame(true, "Talk", shown) == -1);  // selected now
+    // The game selecting its default a frame late is undone too.
+    CHECK(m.frame(true, "Examine", shown) == 1);
+    for (int i = 0; i < nav::OptionMemory::kRestoreFrames; ++i) m.frame(true, "Talk", shown);
+    // After the window, moving is the player's: remembered, never undone.
+    CHECK(m.frame(true, "Move", shown) == -1);
+    CHECK(m.frame(true, "Present", shown) == -1);
+    CHECK(m.remembered() == "Present");
+    // A frame without a selection counts as leaving; the same option back is a no-op.
+    CHECK(m.frame(false, "", shown) == -1);
+    CHECK(m.frame(true, "Present", shown) == -1);
+}
+
+TEST(investigation_choice_memory_waits_for_the_options) {
+    // As traced in game: on returning, the new list's first frame has the
+    // selection but no option names yet.
+    const std::vector<std::string> shown = {"Examine", "Talk", "Move", "Present", "Menus"};
+    const std::vector<std::string> unnamed = {"", "", "", "", ""};
+    nav::OptionMemory m;
+    m.frame(true, "Talk", shown);
+    m.frame(false, "", shown);
+    CHECK(m.frame(true, "", unnamed) == -1);
+    CHECK(m.remembered() == "Talk");
+    CHECK(m.frame(true, "", {}) == -1);
+    CHECK(m.frame(true, "Examine", shown) == 1);
+    CHECK(m.frame(true, "Talk", shown) == -1);
+    // Options that never get names: the memory gives up waiting, keeps the name.
+    nav::OptionMemory never;
+    never.frame(true, "Talk", shown);
+    never.frame(false, "", shown);
+    for (int i = 0; i <= nav::OptionMemory::kSetupFrames; ++i) CHECK(never.frame(true, "", unnamed) == -1);
+    CHECK(never.frame(true, "Examine", shown) == -1);
+    CHECK(never.remembered() == "Examine");
+}
+
+TEST(investigation_choice_memory_forgets) {
+    const std::vector<std::string> shown = {"Examine", "Talk", "Move", "Present", "Menus"};
+    nav::OptionMemory m;
+    m.frame(true, "Move", shown);
+    m.frame(false, "", shown);
+    m.forget();  // travelled to another location
+    CHECK(m.frame(true, "Examine", shown) == -1);
+    CHECK(m.remembered() == "Examine");
+    // An option that is no longer shown: the game's choice stays and is remembered.
+    nav::OptionMemory gone;
+    gone.frame(true, "Present", shown);
+    gone.frame(false, "", shown);
+    CHECK(gone.frame(true, "Examine", {"Examine", "Talk", "Move", "Menus"}) == -1);
+    CHECK(gone.frame(true, "Examine", {"Examine", "Talk", "Move", "Menus"}) == -1);
+    CHECK(gone.remembered() == "Examine");
+    // Nothing remembered: nothing restored.
+    nav::OptionMemory fresh;
+    fresh.frame(false, "", shown);
+    CHECK(fresh.frame(true, "Examine", shown) == -1);
+}
+
+TEST(investigation_choice_memory_matches_names_loosely) {
+    const std::vector<std::string> shown = {"Examine", "Talk", "Move", "Present", "Menus"};
+    // Start opening the menus doesn't count as choosing Menus: the option
+    // selected before stays remembered.
+    nav::OptionMemory m;
+    m.frame(true, "Talk", shown);
+    m.frame(false, "", shown);  // the pause menu has the focus
+    CHECK(m.frame(true, "Examine", shown) == 1);
+    // Names are matched without case and tags.
+    nav::OptionMemory tags;
+    tags.frame(true, "<b>Talk</b>", shown);
+    tags.frame(false, "", shown);
+    CHECK(tags.frame(true, "Examine", {"Examine", " talk "}) == 1);
+    CHECK(tags.frame(true, "TALK", {"Examine", " talk "}) == -1);
 }
 
 TEST(seen_lines_load_and_add) {

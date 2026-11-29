@@ -100,6 +100,23 @@ Loading sequence:
   game reaches while opening the menu still run. The option names are logged at debug level
   when they change. Missing classes or members disable only the shortcuts, not the
   navigation. Reported as `investigation_shortcuts` (`[features] navigation`).
+- **Investigation selection (FR-UI-51c).** The same tick feeds `nav::OptionMemory`
+  (`core/navigation.cpp`) every Unity frame: whether the selection is in the
+  `OptionButtonList`, the name of the option whose `gameObj` button is at or above the
+  selection, and the shown names. While the list has the focus it remembers the selected
+  name. When the list gets the focus back (no selection or another screen in between), for
+  6 frames (the game may select its default late) a selection other than the remembered
+  name is replaced: the option of that name (`nav::shortcut_target` matching; missing or
+  ambiguous → the memory is dropped) is selected with `EventSystem.SetSelectedGameObject`,
+  run after the frame callback. The game builds a new list on each return, and on its first
+  frame the options have no names yet (traced in game): while the selected option has no
+  name, the restore waits (at most 60 frames) instead of dropping the memory. Start pressing *Menus* (FR-UI-51a) records nothing, so the
+  option selected before is restored. The memory is forgotten in the shared story detours
+  (`install_story_hooks`, also used by FR-UI-56) on `MoveLocationMenu.Travel`,
+  `GameStateHandler.LoadYarnProject` and `StartFreshYarnProject`; without the Travel detour
+  (a warning) *Move* is restored after travelling too. The classes, fields and frame count
+  both investigation features use are resolved together; the EventSystem methods only for
+  this one. Reported as `investigation_selection` (`[features] navigation`).
 - **Deduction submit guard (FR-UI-51b).** A deduction is a `Courtroom.DeductionPrompt`
   (`deductionFields`: `Courtroom.DeductionPromptField`; `OnConfirm()`; `bool awaiting`,
   set while `RunOptions` waits for an answer). It stays shown, its Submit button
@@ -225,9 +242,10 @@ Loading sequence:
   `GameStateHandler.progressBar`/`progressBarParams` stay empty while the bar is shown,
   so the game's own state can't restore it. The commands are static, so the fix installs
   its own MinHook detours on `LoadPsychProfileBar`, `LoadInsightBar`, `LoadProgressBar`,
-  `UnloadProgressBar`, `MoveLocationMenu.Travel` and, to forget on loading or starting a
-  game, `GameStateHandler.LoadYarnProject`/`StartFreshYarnProject` (these two are
-  optional: logged when missing). `core/psych` remembers the profile per location (the
+  `UnloadProgressBar`, and shares the story detours (`install_story_hooks`, with FR-UI-51c)
+  on `MoveLocationMenu.Travel` and, to forget on loading or starting a game,
+  `GameStateHandler.LoadYarnProject`/`StartFreshYarnProject` (these two are optional:
+  logged when missing). `core/psych` remembers the profile per location (the
   name of `MoveLocationMenu.locations[index]`, the location moved to last). After a
   return, once the selection is in the investigation choice (`OptionButtonList`) and no
   `VNProgressBar` exists, the command runs again as a coroutine of
@@ -379,7 +397,7 @@ sizing = true                 ; units dialogue_box, narrator_box, dialogue_text_
                               ; cross_examination_text_fit, story_images, evidence_menu, evidence_notification
 text_log = true               ; unit text_log; global skip_seen
 pause_when_unfocused = true
-navigation = true             ; globals investigation_shortcuts, evidence_buttons
+navigation = true             ; globals investigation_shortcuts, investigation_selection, evidence_buttons
 visibility = true             ; unit save_menu; global selection_border
 game_fixes = true             ; unit text_log_line_restore; globals gamepad_navigation, psych_profile
 ```

@@ -9,6 +9,7 @@ const char *const kAutoplayDelay = "autoplay_delay";
 const char *const kSkipSeen = "skip_seen";
 const char *const kPsychProfile = "psych_profile";
 const char *const kInvestigationShortcuts = "investigation_shortcuts";
+const char *const kInvestigationSelection = "investigation_selection";
 
 const char *comp_name(Comp c) {
     static const char *const names[] = {"TMP_Text", "SuperTextMesh", "RawImage", "Graphic",
@@ -61,6 +62,11 @@ Runtime::Runtime(const Settings &settings, Log &log, std::vector<std::unique_ptr
     shortcuts.key = kInvestigationShortcuts;
     shortcuts.config_key = "navigation";
     slots_.push_back(std::move(shortcuts));
+    // The investigation choice keeps the option used last (FR-UI-51c).
+    Slot selection;
+    selection.key = kInvestigationSelection;
+    selection.config_key = "navigation";
+    slots_.push_back(std::move(selection));
     // The gold border on the selection (FR-UI-52), kept up to date every frame.
     Slot border;
     border.key = kSelectionBorder;

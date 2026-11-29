@@ -143,4 +143,35 @@ int shortcut_target(const std::vector<std::string> &names, const std::string &wa
     return found;
 }
 
+int OptionMemory::frame(bool in_list, const std::string &selected, const std::vector<std::string> &shown) {
+    bool entered = in_list && !was_in_list_;
+    was_in_list_ = in_list;
+    if (!in_list) return -1;
+    if (entered) {
+        restore_ = remembered_.empty() ? 0 : kRestoreFrames;
+        setup_ = 0;
+    }
+    if (restore_ > 0 && selected.empty()) {
+        // The options aren't set up yet: nothing to compare with.
+        if (++setup_ <= kSetupFrames) return -1;
+        restore_ = 0;
+    }
+    if (restore_ > 0) {
+        --restore_;
+        if (folded(selected) == folded(remembered_)) return -1;
+        int i = shortcut_target(shown, remembered_);
+        if (i >= 0) return i;
+        // Not shown (or ambiguous): the game's choice stays.
+        restore_ = 0;
+        remembered_.clear();
+    }
+    if (!selected.empty()) remembered_ = selected;
+    return -1;
+}
+
+void OptionMemory::forget() {
+    remembered_.clear();
+    restore_ = 0;
+}
+
 }  // namespace ltm::nav

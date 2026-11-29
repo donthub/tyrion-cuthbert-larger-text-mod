@@ -64,4 +64,30 @@ int grid_step(const std::vector<Bounds> &cells, int self, Dir dir);
 // there is none or more than one.
 int shortcut_target(const std::vector<std::string> &names, const std::string &wanted);
 
+// The investigation choice keeps the option used last (FR-UI-51c): when the
+// choice gets the focus back (after Examine, Talk, Move, Present or Menus),
+// that option is selected again. For a few frames after the return the game's
+// own default selection is overridden, as the game may select it late.
+class OptionMemory {
+  public:
+    static const int kRestoreFrames = 6;
+    // The game builds the choice anew on each return; its options get their
+    // names a frame or so later. Until the selected option has a name, the
+    // restore waits, for at most this many frames.
+    static const int kSetupFrames = 60;
+    // Once per Unity frame. `in_list`: the selection is in the choice;
+    // `selected`: the selected option's name ("" when none); `shown`: the
+    // names of the shown options. The index in `shown` to select, or -1.
+    int frame(bool in_list, const std::string &selected, const std::vector<std::string> &shown);
+    // Travel, loading or starting a game: the game's default again.
+    void forget();
+    const std::string &remembered() const { return remembered_; }
+
+  private:
+    std::string remembered_;
+    bool was_in_list_ = false;
+    int restore_ = 0;  // frames of the restore window left
+    int setup_ = 0;    // frames waited for the options' names
+};
+
 }  // namespace ltm::nav
