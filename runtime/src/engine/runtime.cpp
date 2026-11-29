@@ -375,9 +375,11 @@ Comp comp_of(Target t) {
 bool returns_as_shaped(const MethodInfo *m, Shape shape) {
     const il2cpp::Type *t = il2cpp::il2cpp_method_get_return_type(m);
     char *name = t ? il2cpp::il2cpp_type_get_name(t) : nullptr;
-    bool is_void = name && std::string(name) == "System.Void";
+    // Copied before freeing: `name` must not be read afterwards.
+    std::string type_name = name ? name : "";
     if (name) il2cpp::il2cpp_free(name);
-    if (shape == Shape::InstanceStrRetBool) return name && std::string(name) == "System.Boolean";
+    bool is_void = type_name == "System.Void";
+    if (shape == Shape::InstanceStrRetBool) return type_name == "System.Boolean";
     bool ret = shape == Shape::InstanceRet0 || shape == Shape::InstanceRetStr2 || shape == Shape::InstanceRetStr3 ||
                shape == Shape::InstanceRetFilter0;
     return ret ? (t && !is_void) : is_void;
