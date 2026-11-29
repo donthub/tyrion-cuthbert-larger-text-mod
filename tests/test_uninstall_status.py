@@ -33,6 +33,17 @@ class UninstallTests(ToolTestCase):
         self.assertIn("Uninstall complete", out)
         self.assertEqual(tree(self.game), self.before)
 
+    def test_seen_lines_are_removed_with_an_older_manifest(self):
+        self.install(self.game)
+        write(os.path.join(self.mod, "seen_lines.txt"), "Case1|line:0a1b\n")
+        manifest_path = os.path.join(self.mod, "manifest.json")
+        manifest = json.loads(read(manifest_path))
+        manifest["generated"] = [MOD + "/runtime.log", MOD + "/runtime.log.1"]  # written by 2.0.0
+        write(manifest_path, json.dumps(manifest))
+        rc, out, err = self.run_tool("uninstall", "--game-dir", self.game)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(tree(self.game), self.before)
+
     def test_no_installation_is_success(self):
         rc, out, err = self.run_tool("uninstall", "--game-dir", self.game)
         self.assertEqual(rc, 0)

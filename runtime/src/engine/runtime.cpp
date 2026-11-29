@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "../core/config.h"
 #include "../core/framework.h"
 #include "../core/navigation.h"
+#include "../core/skip.h"
 #include "il2cpp_api.h"
 #include "unity.h"
 #include "unity_ui.h"
@@ -1622,6 +1624,460 @@ void install_autoplay_delay() {
     g_runtime->global_applied(kAutoplayDelay);
 }
 
+// --- skip read text (FR-UI-55) --------------------------------------------------------
+// The dialogue controller (VisualNovel.DialogueBoxParams, a plain object that
+// its owner updates every frame) shows one Yarn line at a time: `currentLine`
+// (Yarn.Unity.LocalizedLine, id in `TextID`, tags in `Metadata`), `isTyping`
+// while it is revealed, then `awaitConfirm` until the player continues. A line
+// shown in full is recorded in seen_lines.txt (project and line id). While a
+// skip input is held (LT, Ctrl, the middle mouse button, or the mouse held on
+// the "skip" button that the mod adds to the dialogue and narrator boxes'
+// toolbar) and the line was read before it started, the prefix of the
+// controller's Update finishes the reveal (SuperTextMesh.SkipToEnd, as B does)
+// and then continues (GoNext, as A does), one step per frame. Lines with the
+// game's no-skip tag, the testimony box, choices and every other screen that
+// shows no line waiting for the player are never skipped.
+
+struct SkipSeen {
+    Class *params = nullptr, *box = nullptr, *line = nullptr, *stm = nullptr, *state = nullptr, *button = nullptr,
+          *image = nullptr, *sprite = nullptr, *toolbar_button = nullptr, *input_glyph = nullptr,
+          *click_event = nullptr, *mode = nullptr, *resources = nullptr;
+    il2cpp::FieldInfo *current_line = nullptr, *typing = nullptr, *awaiting = nullptr, *autoplay = nullptr,
+                      *next_dialogue = nullptr, *box_name = nullptr,
+                      *current_box = nullptr, *text_id = nullptr, *metadata = nullptr, *display = nullptr,
+                      *state_instance = nullptr, *project = nullptr, *mode_instance = nullptr,
+                      *mode_active = nullptr, *glyph_empty = nullptr;
+    const MethodInfo *go_next = nullptr, *skip_to_end = nullptr, *is_pressed = nullptr, *gui_visible = nullptr;
+    std::string no_skip_tag, dialogue_box, narrator_box;
+    std::wstring file;
+    skip::SeenLines seen;
+    // The line shown now.
+    Object *line_object = nullptr;
+    std::string key;
+    bool line_seen = false, no_skip = false, saw_typing = false, marked = false, advanced = false, finished = false;
+    int waiting_frames = 0;
+    // Toolbar button: the sprites (pinned) and what the icon shows now.
+    il2cpp::GCHandle lt_sprite = 0, empty_sprite = 0;
+    int icon_shown = -1;  // 1 = LT, 0 = empty
+    int last_pad = -1;    // controller mode at the last icon update
+    // XInput, loaded at run time.
+    using GetState = DWORD(WINAPI *)(DWORD, void *);
+    GetState xinput = nullptr;
+    bool xinput_loaded = false;
+    DWORD pads_checked_at = 0;
+    bool pad_connected[4] = {};
+    std::string blocked;  // the reason skipping is off while held, as last logged
+    std::string error;    // the last error of a frame, logged once
+    std::set<int> button_failed;  // boxes (instance ids) whose skip button could not be added
+};
+SkipSeen g_skip;
+
+struct XInputPad {
+    WORD buttons;
+    BYTE left_trigger, right_trigger;
+    SHORT lx, ly, rx, ry;
+};
+struct XInputState {
+    DWORD packet;
+    XInputPad pad;
+};
+constexpr BYTE kTriggerThreshold = 30;  // XINPUT_GAMEPAD_TRIGGER_THRESHOLD
+
+// LT on any XInput pad. Steam Input (also under Proton) presents controllers as
+// XInput pads. A missing pad is polled only every two seconds: querying one is slow.
+bool left_trigger_held() {
+    SkipSeen &k = g_skip;
+    if (!k.xinput_loaded) {
+        k.xinput_loaded = true;
+        for (const wchar_t *dll : {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"}) {
+            if (HMODULE h = LoadLibraryW(dll)) {
+                k.xinput = reinterpret_cast<SkipSeen::GetState>(reinterpret_cast<void *>(GetProcAddress(h, "XInputGetState")));
+                if (k.xinput) break;
+            }
+        }
+        if (!k.xinput) g_log.write(Level::Warn, "skip_seen: XInput is unavailable; LT does not skip");
+    }
+    if (!k.xinput) return false;
+    DWORD now = GetTickCount();
+    bool rescan = now - k.pads_checked_at > 2000;
+    if (rescan) k.pads_checked_at = now;
+    bool held = false;
+    for (DWORD i = 0; i < 4; ++i) {
+        if (!k.pad_connected[i] && !rescan) continue;
+        XInputState st{};
+        k.pad_connected[i] = k.xinput(i, &st) == ERROR_SUCCESS;
+        held = held || (k.pad_connected[i] && st.pad.left_trigger > kTriggerThreshold);
+    }
+    return held;
+}
+
+bool game_in_front() {
+    HWND w = GetForegroundWindow();
+    DWORD pid = 0;
+    if (w) GetWindowThreadProcessId(w, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+Object *component_on(Handle go, Class *k) {
+    return go ? invoke(method(g_classes->GameObject, "GetComponent", 1, {"System.Type"}), go, {engine::type_object(k)})
+              : nullptr;
+}
+
+void destroy_component(Object *component) {
+    if (component) invoke(method(g_classes->Object, "DestroyImmediate", 1, {"UnityEngine.Object"}), nullptr, {component});
+}
+
+std::string static_string(Class *k, const char *name) {
+    il2cpp::FieldInfo *f = il2cpp::il2cpp_class_get_field_from_name(k, name);
+    if (!f) throw Mismatch(std::string("DialogueBoxParams.") + name + " not found");
+    String *value = nullptr;
+    il2cpp::il2cpp_field_static_get_value(f, &value);
+    return engine::to_utf8(value);
+}
+
+// The game's controller glyph for LT (the controller glyphs are loaded with the
+// game's input glyphs). Searched only when `search` is set: the search walks
+// every loaded sprite.
+Object *lt_sprite(bool search) {
+    SkipSeen &k = g_skip;
+    if (k.lt_sprite) return il2cpp::il2cpp_gchandle_get_target(k.lt_sprite);
+    if (!search) return nullptr;
+    Object *all = invoke(method(k.resources, "FindObjectsOfTypeAll", 1, {"System.Type"}), nullptr,
+                         {engine::type_object(k.sprite)});
+    for (Object *s : elements(all)) {
+        if (s && engine::to_utf8(reinterpret_cast<String *>(invoke(method(g_classes->Object, "get_name", 0), s))) ==
+                     "T_X_LT_Alt") {
+            k.lt_sprite = il2cpp::il2cpp_gchandle_new(s, false);
+            g_log.write(Level::Debug, "skip_seen: found the LT glyph");
+            return s;
+        }
+    }
+    // Searched again when a box is set up or the input mode changes.
+    return nullptr;
+}
+
+// Adds "skip" to the box's toolbar: a copy of its "auto" button whose click does
+// nothing (the mod reads whether it is held down) and whose icon shows LT. The
+// copy is made below the mod's inactive holder, so none of its scripts runs
+// before the ones that don't belong on it are gone: the label's LocalizedText
+// starts loading the localized font when it wakes, and the game's chapter cards
+// wait for those loads (EpisodeTitleCard.WaitForLocalizedFontLoad).
+void add_skip_button(Handle root) {
+    SkipSeen &k = g_skip;
+    Handle buttons = g_ui->find(root, "Container/Buttons");
+    if (!buttons || g_ui->find(buttons, "LTM Skip")) return;
+    Handle autoplay = g_ui->find(buttons, "Auto");
+    if (!autoplay) throw Mismatch("the dialogue toolbar has no Auto button");
+    Handle b = g_ui->clone(autoplay, g_ui->holder(), "LTM Skip");
+    try {
+        Handle label = g_ui->find(b, "auto");
+        Handle icon = g_ui->find(b, "auto icon");
+        Object *button = component_on(b, k.button);
+        if (!label || !icon || !button) throw Mismatch("the Auto button has no label, icon or Button");
+        destroy_component(component_on(b, k.toolbar_button));
+        if (g_ui->has(label, Comp::LocalizedText)) g_ui->remove(label, Comp::LocalizedText);
+        Object *glyph = component_on(icon, k.input_glyph);
+        if (glyph && !k.empty_sprite) {
+            if (Object *empty = field_object(glyph, k.glyph_empty))
+                k.empty_sprite = il2cpp::il2cpp_gchandle_new(empty, false);
+        }
+        destroy_component(glyph);
+        // A new, empty click event replaces the copied call to DialogueToolbar.Autoplay.
+        Object *event = il2cpp::il2cpp_object_new(k.click_event);
+        invoke(method(k.click_event, ".ctor", 0), event);
+        invoke(method(k.button, "set_onClick", 1), button, {event});
+        g_ui->set_name(label, "skip");
+        g_ui->set_name(icon, "skip icon");
+        g_ui->set_text(label, "skip");
+    } catch (...) {
+        g_ui->destroy(b);
+        throw;
+    }
+    // Into the toolbar, right after "auto": the remaining scripts wake now.
+    g_ui->set_parent(b, buttons, g_ui->sibling_index(autoplay) + 1);
+    k.icon_shown = k.last_pad = -1;
+    g_log.write(Level::Debug, "skip_seen: skip button added to " + g_ui->name(root));
+}
+
+// The icon shows LT in controller mode and nothing otherwise, like the game's
+// own toolbar glyphs; it keeps the size of the Auto button's glyph.
+void update_skip_icon(Handle buttons) {
+    SkipSeen &k = g_skip;
+    Handle icon = g_ui->find(buttons, "LTM Skip/skip icon");
+    Handle original = g_ui->find(buttons, "Auto/auto icon");
+    if (!icon) return;
+    bool pad = controller_mode(k.mode_instance, k.mode_active);
+    bool changed = static_cast<int>(pad) != k.last_pad;
+    k.last_pad = pad;
+    Object *lt = pad ? lt_sprite(changed) : nullptr;
+    int shown = lt ? 1 : 0;
+    if (original) {
+        RectData r = g_ui->rect(icon), o = g_ui->rect(original);
+        if (r.sizeDelta.x != o.sizeDelta.x || r.sizeDelta.y != o.sizeDelta.y) {
+            r.sizeDelta = o.sizeDelta;
+            g_ui->set_rect(icon, r);
+        }
+    }
+    if (shown == k.icon_shown) return;
+    k.icon_shown = shown;
+    Object *image = component_on(icon, k.image);
+    Object *sprite = lt ? lt : (k.empty_sprite ? il2cpp::il2cpp_gchandle_get_target(k.empty_sprite) : nullptr);
+    if (image) invoke(method(k.image, "set_sprite", 1), image, {sprite});
+    // Without the glyph, the controller hint is written out.
+    Handle label = g_ui->find(buttons, "LTM Skip/skip");
+    if (label) g_ui->set_text(label, pad && !lt ? "LT skip" : "skip");
+}
+
+void append_seen(const std::string &key) {
+    FILE *f = _wfopen(g_skip.file.c_str(), L"ab");
+    bool ok = f && std::fwrite(key.data(), 1, key.size(), f) == key.size() && std::fputc('\n', f) != EOF;
+    if (f) ok = std::fclose(f) == 0 && ok;
+    if (!ok) g_log.write(Level::Warn, "skip_seen: seen_lines.txt could not be written");
+}
+
+std::string line_key_of(Object *line) {
+    String *id = nullptr;
+    il2cpp::il2cpp_field_get_value(line, g_skip.text_id, &id);
+    std::string project;
+    if (g_skip.state_instance && g_skip.project) {
+        Object *state = nullptr;
+        il2cpp::il2cpp_field_static_get_value(g_skip.state_instance, &state);
+        if (state) {
+            String *name = nullptr;
+            il2cpp::il2cpp_field_get_value(state, g_skip.project, &name);
+            project = engine::to_utf8(name);
+        }
+    }
+    return skip::line_key(project, engine::to_utf8(id));
+}
+
+// As the game's own test: a tag matches by its name, the part before a ':'.
+bool has_tag(Object *line, const std::string &tag) {
+    if (tag.empty()) return false;
+    for (Object *t : elements(field_object(line, g_skip.metadata))) {
+        if (!t) continue;
+        std::string s = engine::to_utf8(reinterpret_cast<String *>(t));
+        if (s.substr(0, s.find(':')) == tag) return true;
+    }
+    return false;
+}
+
+// Whether a skip input is held, and why not when the dialogue lacks the focus.
+bool skip_held(Handle root, Object *box, std::string &blocked) {
+    SkipSeen &k = g_skip;
+    if (!game_in_front()) return false;
+    bool held = (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_MBUTTON) & 0x8000) || left_trigger_held();
+    if (!held && root && k.is_pressed) {
+        Object *button = component_on(g_ui->find(root, "Container/Buttons/LTM Skip"), k.button);
+        held = button && engine::unbox<bool>(invoke(k.is_pressed, button));
+    }
+    if (!held) return false;
+    // Not while a menu, the text log or another screen has the selection, nor
+    // while the player has hidden the box.
+    Handle selected = g_ui->selected();
+    if (selected && g_ui->active_in_hierarchy(selected) && !(root && is_below(selected, root))) {
+        blocked = "the selection is on " + g_ui->name(selected);
+        return false;
+    }
+    if (box && k.gui_visible && !engine::unbox<bool>(invoke(k.gui_visible, box))) {
+        blocked = "the dialogue box is hidden";
+        return false;
+    }
+    return true;
+}
+
+void on_skip_update(Object *self) {
+    SkipSeen &k = g_skip;
+    if (!self || !k.go_next || il2cpp::il2cpp_object_get_class(self) != k.params) return;
+    if (!g_runtime->global_enabled(kSkipSeen)) return;
+    try {
+        Object *line = field_object(self, k.current_line);
+        bool typing = false, awaiting = false;
+        il2cpp::il2cpp_field_get_value(self, k.typing, &typing);
+        il2cpp::il2cpp_field_get_value(self, k.awaiting, &awaiting);
+        if (line != k.line_object || (line && line_key_of(line) != k.key)) {
+            // A new line: whether it was read is decided now, before it is shown.
+            k.line_object = line;
+            k.key = line ? line_key_of(line) : "";
+            k.line_seen = k.seen.contains(k.key);
+            k.no_skip = line && has_tag(line, k.no_skip_tag);
+            k.saw_typing = k.marked = k.advanced = k.finished = false;
+            k.waiting_frames = 0;
+            if (line)
+                g_log.write(Level::Debug, "skip_seen: line " + k.key + (k.line_seen ? " (read before)" : " (new)") +
+                                              (k.no_skip ? " noskip" : ""));
+        }
+        if (!line) return;
+        k.saw_typing = k.saw_typing || typing;
+        // Read once the reveal has ended, or, for a line that is never revealed,
+        // once it has waited for the player for a few frames (awaitConfirm is
+        // already set while it is revealed).
+        k.waiting_frames = awaiting && !typing ? k.waiting_frames + 1 : 0;
+        if (!k.marked && !typing && (k.saw_typing || k.waiting_frames >= 10)) {
+            k.marked = true;
+            if (k.seen.add(k.key)) append_seen(k.key);
+        }
+        String *name = nullptr;
+        il2cpp::il2cpp_field_get_value(self, k.box_name, &name);
+        std::string box_name = engine::to_utf8(name);
+        // The controller keeps pointing to its box after a scene change destroyed it.
+        Object *box = field_object(self, k.current_box);
+        if (box && !g_ui->alive(box)) box = nullptr;
+        Handle root = box ? g_ui->game_object_of(box) : nullptr;
+        bool skippable_box = box_name == k.dialogue_box || box_name == k.narrator_box;
+        if (root && skippable_box && !k.button_failed.count(g_ui->instance_id(root))) {
+            Handle buttons = g_ui->find(root, "Container/Buttons");
+            if (buttons && !g_ui->find(buttons, "LTM Skip")) {
+                // Outside the hook: the copy's Awake runs game code.
+                il2cpp::GCHandle h = il2cpp::il2cpp_gchandle_new(static_cast<Object *>(root), false);
+                g_deferred.push_back([h] {
+                    Object *r = il2cpp::il2cpp_gchandle_get_target(h);
+                    il2cpp::il2cpp_gchandle_free(h);
+                    try {
+                        if (r && g_ui->alive(r)) add_skip_button(r);
+                    } catch (const std::exception &e) {
+                        // The inputs still skip; only this box has no button.
+                        try {
+                            if (r && g_ui->alive(r)) g_skip.button_failed.insert(g_ui->instance_id(r));
+                        } catch (...) {
+                        }
+                        g_log.write(Level::Warn, std::string("skip_seen: no skip button: ") + e.what());
+                    }
+                    g_ui->end_call();
+                });
+            } else if (buttons) {
+                update_skip_icon(buttons);
+            }
+        }
+        std::string blocked;
+        skip::LineState st;
+        st.held = skip_held(skippable_box ? root : nullptr, box, blocked);
+        if (blocked != k.blocked) {
+            k.blocked = blocked;
+            if (!blocked.empty()) g_log.write(Level::Debug, "skip_seen: not skipping: " + blocked);
+        }
+        st.has_line = true;
+        st.seen = k.line_seen;
+        st.no_skip = k.no_skip;
+        st.skippable_box = skippable_box;
+        st.typing = typing;
+        st.awaiting = awaiting;
+        st.can_continue = field_object(self, k.next_dialogue) != nullptr;
+        st.advanced = k.advanced;
+        skip::Action action = skip::decide(st);
+        if (action == skip::Action::FinishText) {
+            Object *text = box ? field_object(box, k.display) : nullptr;
+            if (!text || !g_ui->alive(text)) throw Mismatch("the dialogue box has no text");
+            if (!k.finished) g_log.write(Level::Debug, "skip_seen: finishing the text of " + k.key);
+            k.finished = true;
+            invoke(k.skip_to_end, text);
+        } else if (action == skip::Action::Advance) {
+            k.advanced = true;
+            g_log.write(Level::Debug, "skip_seen: skipped " + k.key);
+            // As the game does for A: the line stops taking input and autoplay
+            // stops (its pending wait would continue a second time), then GoNext.
+            bool off = false;
+            il2cpp::il2cpp_field_set_value(self, k.awaiting, &off);
+            il2cpp::il2cpp_field_set_value(self, k.autoplay, &off);
+            // Outside the hook: the next line starts from here.
+            il2cpp::GCHandle h = il2cpp::il2cpp_gchandle_new(self, false);
+            g_deferred.push_back([h] {
+                Object *p = il2cpp::il2cpp_gchandle_get_target(h);
+                il2cpp::il2cpp_gchandle_free(h);
+                try {
+                    if (p) invoke(g_skip.go_next, p);
+                } catch (const std::exception &e) {
+                    g_log.write(Level::Warn, std::string("skip_seen: could not continue: ") + e.what());
+                }
+            });
+        }
+        k.error.clear();
+    } catch (const std::exception &e) {
+        // A scene change can leave the controller pointing to objects being
+        // destroyed: only this frame is skipped, the feature stays on.
+        if (e.what() != k.error) {
+            k.error = e.what();
+            g_log.write(Level::Warn, std::string("skip_seen: skipped a frame: ") + e.what());
+        }
+    }
+}
+
+void install_skip_seen() {
+    if (!g_runtime->global_enabled(kSkipSeen)) return;
+    auto fail = [](const std::string &reason) { g_runtime->global_failed(kSkipSeen, reason); };
+    SkipSeen &k = g_skip;
+    k.params = engine::find_class("VisualNovel", "DialogueBoxParams");
+    k.box = engine::find_class("VisualNovel", "DialogueBox");
+    k.line = engine::find_class("Yarn.Unity", "LocalizedLine");
+    k.stm = engine::find_class("", "SuperTextMesh");
+    k.state = engine::find_class("VisualNovel", "GameStateHandler");
+    k.button = engine::find_class("UnityEngine.UI", "Button");
+    k.image = engine::find_class("UnityEngine.UI", "Image");
+    k.sprite = engine::find_class("UnityEngine", "Sprite");
+    k.toolbar_button = engine::find_class("VisualNovel", "ToolbarButton");
+    k.input_glyph = engine::find_class("UIBase", "InputGlyph");
+    k.mode = engine::find_class("UIBase", "ControllerModeHandler");
+    k.resources = engine::find_class("UnityEngine", "Resources");
+    if (k.button) {
+        // Button.ButtonClickedEvent, a nested class: found through set_onClick's parameter.
+        const MethodInfo *set = engine::find_method(k.button, "set_onClick", 1);
+        if (set) k.click_event = il2cpp::il2cpp_class_from_type(il2cpp::il2cpp_method_get_param(set, 0));
+    }
+    if (!k.params || !k.box || !k.line || !k.stm || !k.button || !k.image || !k.sprite || !k.toolbar_button ||
+        !k.input_glyph || !k.mode || !k.resources || !k.click_event)
+        return fail("a game, Yarn or Unity class is missing");
+    auto field = [](Class *c, const char *name) { return il2cpp::il2cpp_class_get_field_from_name(c, name); };
+    k.current_line = field(k.params, "currentLine");
+    k.typing = field(k.params, "isTyping");
+    k.awaiting = field(k.params, "awaitConfirm");
+    k.autoplay = field(k.params, "autoplay");
+    k.next_dialogue = field(k.params, "nextDialogue");
+    k.box_name = field(k.params, "currentDialogueBoxName");
+    k.current_box = field(k.params, "currentDialogueBox");
+    k.text_id = field(k.line, "TextID");
+    k.metadata = field(k.line, "Metadata");
+    k.display = field(k.box, "dialogueDisplay");
+    k.glyph_empty = field(k.input_glyph, "empty");
+    k.mode_instance = field(k.mode, "instance");
+    k.mode_active = field(k.mode, "controllerActive");
+    if (k.state) {
+        k.state_instance = field(k.state, "instance");
+        k.project = field(k.state, "yarnProjectName");
+    }
+    bool mode_ok = k.mode_active && (is_static(k.mode_active) || (k.mode_instance && is_static(k.mode_instance)));
+    if (!k.current_line || !k.typing || !k.awaiting || !k.autoplay || !k.next_dialogue || !k.box_name || !k.current_box || !k.text_id || !k.metadata ||
+        !k.display || !k.glyph_empty || !mode_ok)
+        return fail("a field the feature reads is missing");
+    k.go_next = engine::find_method(k.params, "GoNext", 0);
+    k.skip_to_end = engine::find_method(k.stm, "SkipToEnd", 0);
+    k.gui_visible = engine::find_method(k.box, "IsGUIVisible", 0);
+    Class *selectable = engine::find_class("UnityEngine.UI", "Selectable");
+    k.is_pressed = selectable ? engine::find_method(selectable, "IsPressed", 0) : nullptr;
+    const MethodInfo *update = engine::find_method(k.params, "Update", 0);
+    if (!k.go_next || !k.skip_to_end || !update || !returns_as_shaped(update, Shape::Instance0) ||
+        !engine::find_method(k.resources, "FindObjectsOfTypeAll", 1, {"System.Type"}) ||
+        !engine::find_method(k.image, "set_sprite", 1) || !engine::find_method(k.button, "set_onClick", 1))
+        return fail("a method the feature calls is missing");
+    if (!k.is_pressed) g_log.write(Level::Warn, "skip_seen: Selectable.IsPressed is missing; the skip button does not skip");
+    try {
+        k.no_skip_tag = static_string(k.params, "NO_SKIP_TAG");
+        k.dialogue_box = static_string(k.params, "DIALOGUE_BOX");
+        k.narrator_box = static_string(k.params, "NARRATOR_BOX");
+    } catch (const std::exception &e) {
+        return fail(e.what());
+    }
+    if (k.dialogue_box.empty() || k.narrator_box.empty()) return fail("the dialogue box names are empty");
+    std::string text;
+    if (GetFileAttributesW(k.file.c_str()) != INVALID_FILE_ATTRIBUTES && !read_file(k.file, text))
+        g_log.write(Level::Warn, "skip_seen: seen_lines.txt could not be read");
+    k.seen.load(text);
+    std::string error;
+    if (!hook(update, Shape::Instance0, true, on_skip_update, error)) return fail("DialogueBoxParams.Update: " + error);
+    g_log.write(Level::Info, "skip_seen: " + std::to_string(k.seen.size()) + " read lines known; boxes '" + k.dialogue_box +
+                                 "', '" + k.narrator_box + "', no-skip tag '" + k.no_skip_tag + "'");
+    g_runtime->global_applied(kSkipSeen);
+}
+
 // `all` = false: only the settings tab (master switch off).
 void install(bool all) {
     g_classes = std::make_unique<engine::UnityClasses>();
@@ -1685,6 +2141,7 @@ void install(bool all) {
     if (all) install_navigation();
     if (all) install_evidence_buttons();
     if (all) install_autoplay_delay();
+    if (all) install_skip_seen();
     for (int t = 0; t < kTargetCount; ++t) {
         if (!hooked[t]) g_runtime->target_unavailable(static_cast<Target>(t), "no hook point: " + reasons[t]);
     }
@@ -1703,6 +2160,8 @@ void install(bool all) {
         g_runtime->global_failed(kSelectionBorder, "frame hook unavailable");
     }
 }
+
+uintptr_t g_game_assembly = 0;  // base address of GameAssembly.dll
 
 // Maintainer aid: `[debug] dump_classes = Namespace.Class, ...` in config.ini
 // writes those classes' fields and methods to the log at start-up.
@@ -1731,7 +2190,9 @@ void dump_classes(const std::string &config_text) {
         void *it = nullptr;
         while (il2cpp::FieldInfo *f = il2cpp::il2cpp_class_get_fields(k, &it)) {
             char *t = il2cpp::il2cpp_type_get_name(il2cpp::il2cpp_field_get_type(f));
-            g_log.write(Level::Info, "dump " + item + " field " + il2cpp::il2cpp_field_get_name(f) + " : " + (t ? t : "?"));
+            char off[24];
+            std::snprintf(off, sizeof(off), " @0x%zx", il2cpp::il2cpp_field_get_offset(f));
+            g_log.write(Level::Info, "dump " + item + " field " + il2cpp::il2cpp_field_get_name(f) + " : " + (t ? t : "?") + off);
             if (t) il2cpp::il2cpp_free(t);
         }
         it = nullptr;
@@ -1744,8 +2205,13 @@ void dump_classes(const std::string &config_text) {
             }
             uint32_t iflags = 0;
             bool is_static = (il2cpp::il2cpp_method_get_flags(m, &iflags) & 0x10) != 0;
+            // The code's offset in GameAssembly.dll, for reading it with a disassembler.
+            char rva[32] = "";
+            if (void *code = engine::method_pointer(m))
+                std::snprintf(rva, sizeof(rva), " rva=0x%llx",
+                              static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(code) - g_game_assembly));
             g_log.write(Level::Info, "dump " + item + " method " + (is_static ? "static " : "") +
-                                         il2cpp::il2cpp_method_get_name(m) + "(" + sig + ")");
+                                         il2cpp::il2cpp_method_get_name(m) + "(" + sig + ")" + rva);
         }
     }
 }
@@ -1793,12 +2259,14 @@ void runtime_start(void *self_module, void *game_assembly) {
         return;
     }
 
+    g_game_assembly = reinterpret_cast<uintptr_t>(game_assembly);
     dump_classes(text);
     g_command_file = mod_dir + L"\\debug-commands.txt";
     g_commands = debug_commands_enabled(text);
     if (g_commands) g_log.write(Level::Warn, "debug command file enabled");
     g_runtime = std::make_unique<Runtime>(s, g_log);
     g_store = std::make_unique<FileStore>(mod_dir + L"\\config.ini");
+    g_skip.file = mod_dir + L"\\seen_lines.txt";
     g_runtime->set_config_store(g_store.get());
     if (!s.enabled) {
         // FR-RT-10: only the Mod tab in the Settings menu, so the mod can be

@@ -15,7 +15,7 @@ constexpr double kDefaultAutoplayDelay = 1.0;
 constexpr double kMaxAutoplayDelay = 10.0;
 
 // Config keys of the feature switches, in display order.
-extern const char *const kFeatureKeys[10];
+extern const char *const kFeatureKeys[11];
 
 struct Settings {
     bool enabled = true;

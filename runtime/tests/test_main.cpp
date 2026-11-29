@@ -10,6 +10,7 @@
 #include "../src/core/framework.h"
 #include "../src/core/layout.h"
 #include "../src/core/mod_settings.h"
+#include "../src/core/skip.h"
 #include "../src/core/navigation.h"
 #include "fake_ui.h"
 
@@ -1054,6 +1055,15 @@ TEST(global_feature_reporting) {
     delay_rt.report_disabled();
     CHECK(!delay_rt.global_enabled("autoplay_delay"));
     CHECK(delay_log.has("FEATURE autoplay_delay disabled"));
+    // Skipping read text: on by default, off with its own switch.
+    CHECK(rt.global_enabled("skip_seen"));
+    Settings no_skip = settings();
+    no_skip.features["skip_seen"] = false;
+    MemLog skip_log;
+    Runtime skip_rt(no_skip, skip_log);
+    skip_rt.report_disabled();
+    CHECK(!skip_rt.global_enabled("skip_seen"));
+    CHECK(skip_log.has("FEATURE skip_seen disabled"));
 }
 
 TEST(config_autoplay_delay) {
@@ -1255,12 +1265,15 @@ TEST(settings_tab_added_after_workshop_once) {
     auto tabs = ui.settings_tabs(menu);
     CHECK(tabs.size() == 3 && tabs.back() == "LTM Mod");
 
-    // The template: header, seven full rows, the description, the note;
-    // every setting navigable.
+    // The template: header, seven full rows and one with the last setting, the
+    // description, the note; every setting navigable.
     Node *tmpl = ui.N(ui.settings_tab_prefab(menu, "LTM Mod"));
     CHECK(ui.find(tmpl, "Tab Header") && ui.N(ui.find(tmpl, "Tab Header"))->text == "Mod");
     CHECK(!ui.N(ui.find(tmpl, "Tab Header"))->comps.count(Comp::LocalizedText));
-    CHECK(ui.child_count(tmpl) == 10);
+    CHECK(ui.child_count(tmpl) == 11);
+    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 8")) == 1);
+    Node *skip_row = ui.N(ui.find(tmpl, "LTM Row 8/LTM skip_seen"));
+    CHECK(skip_row && ui.N(ui.find(skip_row, "Title"))->text == "Skip");
     CHECK(ui.child_count(ui.find(tmpl, "LTM Row 7")) == 2);
     Node *evidence = ui.N(ui.find(tmpl, "LTM Row 7/LTM evidence_buttons"));
     CHECK(evidence && ui.N(ui.find(evidence, "Title"))->text == "Evidence Buttons");
@@ -1817,4 +1830,53 @@ TEST(investigation_shortcut_targets_the_named_option) {
     CHECK(nav::shortcut_target({"Menu"}, "Menus") == -1);
     CHECK(nav::shortcut_target({"Backstory"}, "Back") == -1);
     CHECK(nav::shortcut_target({"Topic", "<b>Back</b>"}, "Back") == 1);  // a shown text with tags
+}
+
+TEST(seen_lines_load_and_add) {
+    skip::SeenLines seen;
+    seen.load("ep1|line:a\r\n\nep1|line:b\nep1|line:unfinished");
+    CHECK(seen.size() == 2);
+    CHECK(seen.contains("ep1|line:a") && seen.contains("ep1|line:b"));
+    CHECK(!seen.contains("ep1|line:unfinished"));  // an interrupted write
+    CHECK(seen.add("ep2|line:a"));
+    CHECK(!seen.add("ep2|line:a"));  // already known: not appended again
+    CHECK(!seen.add(""));
+    CHECK(seen.contains("ep2|line:a") && !seen.contains("ep3|line:a"));
+    skip::SeenLines empty;
+    empty.load("");
+    CHECK(empty.size() == 0);
+}
+
+TEST(seen_line_keys) {
+    CHECK(skip::line_key("Case1", "line:0a1b") == "Case1|line:0a1b");
+    CHECK(skip::line_key("", "line:0a1b") == "|line:0a1b");
+    CHECK(skip::line_key("Case1", "").empty());  // no id: never recorded
+    CHECK(skip::line_key("a\nb", "line:x\r") == "a b|line:x ");
+}
+
+TEST(skip_decides_one_step_per_frame) {
+    skip::LineState s;
+    s.held = s.has_line = s.seen = s.skippable_box = s.can_continue = true;
+    s.typing = true;
+    CHECK(skip::decide(s) == skip::Action::None);  // not taking input yet
+    s.awaiting = true;
+    CHECK(skip::decide(s) == skip::Action::FinishText);
+    s.typing = false;
+    CHECK(skip::decide(s) == skip::Action::Advance);
+    s.can_continue = false;
+    CHECK(skip::decide(s) == skip::Action::None);  // nothing to continue to (as A)
+    s.can_continue = true;
+    s.advanced = true;
+    CHECK(skip::decide(s) == skip::Action::None);  // continued once per line
+    s.advanced = false;
+    auto without = [&](bool skip::LineState::*flag, bool value) {
+        skip::LineState t = s;
+        t.*flag = value;
+        return skip::decide(t);
+    };
+    CHECK(without(&skip::LineState::held, false) == skip::Action::None);
+    CHECK(without(&skip::LineState::seen, false) == skip::Action::None);       // unread line
+    CHECK(without(&skip::LineState::no_skip, true) == skip::Action::None);     // the game's no-skip tag
+    CHECK(without(&skip::LineState::skippable_box, false) == skip::Action::None);  // testimony
+    CHECK(without(&skip::LineState::has_line, false) == skip::Action::None);   // a choice or other screen
 }

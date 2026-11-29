@@ -30,6 +30,8 @@ const std::vector<ModControl> &mod_controls() {
          "Evidence menu with a controller: Y presents, LB and RB switch between Clues, Spells and People."},
         {"autoplay_delay", "Autoplay Delay",
          "Autoplay: extra wait after a line has finished before the next line starts."},
+        {"skip_seen", "Skip",
+         "Hold LT, Ctrl, the middle mouse button or the Skip button to skip lines you have read before, in any save. Stops at unread lines, choices and testimony."},
     };
     return controls;
 }

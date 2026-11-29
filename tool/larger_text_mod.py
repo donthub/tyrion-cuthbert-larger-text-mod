@@ -37,7 +37,9 @@ VERSION_NAME = "VERSION"
 MANIFEST_FORMAT = 1
 
 CONFIG_REL = MOD_DIR_NAME + "/" + CONFIG_NAME
-GENERATED_RELS = (MOD_DIR_NAME + "/" + LOG_NAME, MOD_DIR_NAME + "/" + LOG_NAME + ".1")
+SEEN_LINES_NAME = "seen_lines.txt"  # the lines read in the game, for skipping (written by the runtime)
+GENERATED_RELS = (MOD_DIR_NAME + "/" + LOG_NAME, MOD_DIR_NAME + "/" + LOG_NAME + ".1",
+                  MOD_DIR_NAME + "/" + SEEN_LINES_NAME)
 
 SCALE_MIN, SCALE_MAX, SCALE_DEFAULT = 1.1, 2.0, 1.5
 OPACITY_MIN, OPACITY_MAX, OPACITY_DEFAULT = 0.0, 1.0, 0.99
@@ -54,6 +56,7 @@ FEATURES = (
     ("gamepad_navigation", "Controller navigation stays in the open menu, wraps in lists and the evidence grid; Start/B in investigations; A in deductions skips Submit during dialogue"),
     ("selection_border", "Gold border on the selected save slot, evidence item and popup button"),
     ("evidence_buttons", "Evidence menu with a controller: Y presents, LB/RB switch Clues/Spells/People"),
+    ("skip_seen", "Hold LT, Ctrl, the middle mouse button or the Skip button to skip lines read before"),
 )
 FEATURE_KEYS = tuple(key for key, _ in FEATURES)
 
@@ -914,7 +917,8 @@ def cmd_uninstall(args, platform):
             remove.append(rel)
         else:
             kept_changed.append((rel, "changed by something else since install"))
-    for rel in manifest["generated"]:
+    # Files the runtime writes, also those an older install's manifest doesn't list.
+    for rel in manifest["generated"] + [r for r in GENERATED_RELS if r not in manifest["generated"]]:
         if rel not in pre_paths and rel not in remove and is_regular_file(game_path(game_dir, rel)):
             remove.append(rel)
 

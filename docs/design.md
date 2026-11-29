@@ -54,7 +54,7 @@ Loading sequence:
     body is folded with many other classes' `Awake` and is reached by unrelated objects.
   - `UnityEngine.UI.Selectable.FindSelectableOnLeft/Right/Up/Down` (result filter).
   - `Rewired.Player.GetButtonDown(string)` (result filter, FR-UI-53).
-  - `VisualNovel.DialogueBoxParams.Update` (prefix, FR-UI-54).
+  - `VisualNovel.DialogueBoxParams.Update` (prefix, FR-UI-54 and FR-UI-55).
 - **Controller navigation (FR-UI-51).** The menus use Unity's automatic navigation (pause
   buttons and Settings tab buttons: Vertical with wrap-around; evidence tabs: Horizontal
   with wrap-around). `Selectable.FindSelectable` searches *every* active selectable in the
@@ -166,6 +166,55 @@ Loading sequence:
   extra delay is never added twice and a value the game sets itself is picked up.
   The hook compares the class of `self`, in case `Update`'s body is folded with other
   classes'. Each change is logged. Reported as `autoplay_delay`, *disabled* at 0.
+- **Skip read text (FR-UI-55).** `VisualNovel.DialogueBoxParams` is a plain object (not a
+  `UnityEngine.Object`, so `FindObjectOfType` can't find it), updated by its owner every
+  frame; the prefix on its `Update` (shared with FR-UI-54, same class check) does the work.
+  Its fields: `currentLine` (`Yarn.Unity.LocalizedLine`: `TextID` such as `line:…`,
+  `Metadata` = the line's tags), `isTyping` while the line is revealed, `awaitConfirm` while
+  it takes the player's input (set for the whole line, also while it is revealed), `currentDialogueBoxName` (the static strings `DIALOGUE_BOX` =
+  `Normal`, `NARRATOR_BOX` = `Narrator`; the testimony box has another name) and
+  `currentDialogueBox` (`VisualNovel.DialogueBox`, text in `dialogueDisplay`, a
+  `SuperTextMesh`). `NO_SKIP_TAG` is `noskip`. Per line, the runtime decides whether it was
+  read when it first sees it (`currentLine` changes), and records it once it was shown in
+  full (`isTyping` went from true to false, or, for a line never revealed, it has waited with
+  `awaitConfirm` for 10 frames) as `<yarnProjectName>|<TextID>`
+  (`GameStateHandler.instance.yarnProjectName`) in `seen_lines.txt`: one key per line,
+  appended, a last line without a line break ignored. `GameStateHandler.seenDialogues` is
+  per save, so it is not used. While skipping (`core/skip.cpp`, one step per frame), the
+  mod does what the game's `Update` does for A (read from its code): only while
+  `awaitConfirm`; while `isTyping`, `SuperTextMesh.SkipToEnd()` on the box's text; otherwise,
+  when `nextDialogue` is set, `autoplay = false` and `awaitConfirm = false`, then `GoNext()`
+  (once per line, run after the hook returns). `GoNext` sets `goToNext` and starts
+  `GoNextRoutine`, which invokes `nextDialogue` (Yarn's continuation). Leaving
+  `awaitConfirm` set let a later A press, or the autoplay wait (`OnTypeComplete` starts
+  `DelayNext` when `autoplay`), continue Yarn a second time during the following command,
+  e.g. the chapter card, which left the screen black. So skipping, like A, turns autoplay
+  off. The game's tag test (`0x69d440` in this build) compares each `Metadata` entry's part
+  before `:`; the mod does the same. Inputs: XInput's left trigger (loaded at run
+  time from `xinput1_4.dll`; a pad that isn't connected is polled every 2 s), Ctrl and the
+  middle mouse button with `GetAsyncKeyState`, all only while the foreground window belongs
+  to the game; and `Selectable.IsPressed()` of the skip button. Not while the EventSystem
+  selection is an active object outside the current box, or `DialogueBox.IsGUIVisible()` is
+  false; the reason is logged at debug level. LT is bound to no Rewired action in the
+  game's controller map. The button: in the dialogue and narrator boxes,
+  `Container/Buttons/Auto` (a `Button` whose persistent `onClick` calls
+  `DialogueToolbar.Autoplay`, a `VisualNovel.ToolbarButton`, children `auto icon` with a
+  `UIBase.InputGlyph` for action `Autoplay` and `auto` with a `LocalizedText`) is copied to
+  `LTM Skip` right after it. The copy is made below the inactive `LTM Holder` and moved into
+  the toolbar only after the parts below are removed, so none of its scripts wake before:
+  a woken `LocalizedText` starts a localized font load, and removing it then leaves that
+  load pending, so the chapter card (`EpisodeTitleCard.WaitForLocalizedFontLoad`) waits
+  forever on a black screen. The copy has no `ToolbarButton`, with a new empty
+  `Button.ButtonClickedEvent`, the label `skip` without `LocalizedText`, and the icon
+  without `InputGlyph`. The icon shows the game's sprite `T_X_LT_Alt` (found once with
+  `Resources.FindObjectsOfTypeAll`) in controller mode and the glyph's `empty` sprite
+  otherwise (as the game's glyphs do with keyboard and mouse); without the sprite, the label
+  reads `LT skip` in controller mode. The icon keeps the size of the Auto glyph. Each new
+  box (every scene loads its own) gets its button. After a scene change the controller can
+  still point to the destroyed box (`currentDialogueBox` non-null, native object gone), so
+  the box is checked with `UnityEngine.Object`'s bool conversion; an error in a frame skips
+  only that frame (logged once per message), never the feature. A box whose button can't be
+  added is remembered and only loses the button. Reported as `skip_seen`.
 - **Text log line restore (FR-UI-19).** Super Text Mesh's `rememberReadPosition`
   (the original mod's fix) has no effect in this build. While the log is open, the
   dialogue text is rebuilt and a fully revealed line is drawn unrevealed. The
@@ -268,6 +317,7 @@ Loading sequence:
     config.ini                        <- written by Install, owned by the mod
     manifest.json                     <- written by Install
     runtime.log                       <- written by the runtime at each game start
+    seen_lines.txt                    <- read lines for skipping, appended by the runtime
 ```
 
 ## Release archives
@@ -306,6 +356,7 @@ save_menu = true
 gamepad_navigation = true
 selection_border = true
 evidence_buttons = true
+skip_seen = true
 ```
 
 Missing, malformed or out-of-range values fall back to the default and are logged
@@ -323,7 +374,8 @@ setting that changed (adding it at the end of its section if missing).
     {"path": "version.dll", "sha256": "<hex>", "kind": "loader"},
     {"path": "TyrionCuthbertLargerTextMod/config.ini", "sha256": "<hex>", "kind": "config"}
   ],
-  "generated": ["TyrionCuthbertLargerTextMod/runtime.log", "TyrionCuthbertLargerTextMod/runtime.log.1"],
+  "generated": ["TyrionCuthbertLargerTextMod/runtime.log", "TyrionCuthbertLargerTextMod/runtime.log.1",
+                "TyrionCuthbertLargerTextMod/seen_lines.txt"],
   "preexisting": [{"path": "version.dll", "sha256": "<hex>"}],
   "created_dirs": []
 }
@@ -331,7 +383,8 @@ setting that changed (adding it at the end of its section if missing).
 
 Paths are relative to the game folder with forward slashes. `files` lists every file
 Install added; `generated` lists files the runtime may create (removed on uninstall if
-present); `preexisting` lists files that existed before install and are never removed.
+present; Uninstall also removes the ones listed in the current version's tool, so
+`seen_lines.txt` goes with an older manifest too); `preexisting` lists files that existed before install and are never removed.
 `kind` is `loader`, `config` or `other`. Config and generated files are removed on
 uninstall even when edited; other files are only removed when their hash still
 matches.

@@ -13,6 +13,7 @@ Makes the game's text easier to read on small screens such as the Steam Deck:
 - **Controller navigation (fixes a bug of the game):** moving the selection in a menu stays on that menu's visible buttons and wraps around within it, instead of jumping to hidden buttons behind it, where the highlight disappeared. The Save/Load slots (empty ones too) and the evidence items (as a grid, by row and column) wrap around. In investigations, Start opens the menus from the Examine/Talk/Move/Present/Menus choice, as in dialogue, and B acts as *Back* on the *Talk* screen and as *Cancel* on the *Move* screen. In deductions, A (or Enter) only advances dialogue shown over the sentence, e.g. after a wrong answer, instead of also pressing *Submit* behind it. Switch: *Navigation* in the Mod tab.
 - **Evidence menu with a controller:** Y presents the selected evidence (instead of RB), and the button icon shows Y. LB and RB switch between Clues, Spells and People (wrapping around). Keyboard and mouse are unchanged. Switch: *Evidence Buttons* in the Mod tab.
 - **Autoplay delay:** with the game's *Autoplay* on, the mod waits longer after a line has finished before the next one starts: +1 s by default, from *Game default* up to +5 s in the Mod tab (*Autoplay Delay*), or up to 10 s in the config.
+- **Skip read text:** hold LT, Ctrl or the middle mouse button, or hold the mouse on the new *skip* button on the dialogue box (its icon shows LT with a controller), to skip lines you have already read, in this or any other save and playthrough. A skipped line is shown in full at once and the game moves on, as if you pressed A (so skipping also turns *Autoplay* off, as A does). Skipping stops at the first unread line, at choices, deductions and other interactive screens, and at cross-examination testimony. The mod keeps the read lines in `TyrionCuthbertLargerTextMod/seen_lines.txt`; lines read before this version are not in it yet. Switch: *Skip* in the Mod tab.
 - **In-game settings:** a *Mod* tab in the game's Settings menu, after *Workshop*, to change the mod's settings.
 
 Text that would not fit its box at the larger size (a very long line, name or description) is scaled down just enough to fit, but never below the game's own size.
@@ -80,6 +81,7 @@ save_menu = true              ; Save/Load menu: ISO dates, "(latest)" marker
 gamepad_navigation = true     ; controller navigation fixes (Navigation in the Mod tab)
 selection_border = true       ; gold border on the selection (Selection Border in the Mod tab)
 evidence_buttons = true       ; evidence menu: Y presents, LB/RB switch tabs (Evidence Buttons in the Mod tab)
+skip_seen = true              ; hold LT/Ctrl/middle mouse/the skip button to skip read lines (Skip in the Mod tab)
 ```
 
 Invalid or missing values fall back to their defaults (with a warning in the log). A broken config never stops the game from starting. Set `debug = true` under `[general]` for a more detailed log.
@@ -102,11 +104,11 @@ Close the game and run `Update.bat` / `./Update.sh`. The updater:
 - validates the archive in memory;
 - replaces the mod's files, with a full rollback if anything fails.
 
-Your `config.ini` and the log are kept. The new version is active at the next game start; no re-install is needed. `Update --check` only checks for a newer version and changes nothing.
+Your `config.ini`, the log and the list of read lines are kept. The new version is active at the next game start; no re-install is needed. `Update --check` only checks for a newer version and changes nothing.
 
 ## Uninstalling
 
-Close the game and run `Uninstall.bat` / `./Uninstall.sh`. It removes `version.dll`, the config, the manifest and the logs. Only the mod folder's own scripts stay; delete the folder afterwards if you like. On Steam Deck, also remove the launch option. Uninstall needs no network.
+Close the game and run `Uninstall.bat` / `./Uninstall.sh`. It removes `version.dll`, the config, the manifest, the logs and the list of read lines (`seen_lines.txt`). Only the mod folder's own scripts stay; delete the folder afterwards if you like. On Steam Deck, also remove the launch option. Uninstall needs no network.
 
 ## Game updates
 
