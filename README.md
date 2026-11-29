@@ -12,6 +12,7 @@ Makes the game's text easier to read on small screens such as the Steam Deck:
 - **Pause when unfocused:** the game no longer reacts to input while another window has focus.
 - **Controller navigation (fixes a bug of the game):** moving the selection in a menu stays on that menu's visible buttons and wraps around within it, instead of jumping to hidden buttons behind it, where the highlight disappeared. The Save/Load slots (empty ones too) and the evidence items (as a grid, by row and column) wrap around. In investigations, Start opens the menus from the Examine/Talk/Move/Present/Menus choice, as in dialogue, and B acts as *Back* on the *Talk* screen and as *Cancel* on the *Move* screen. In deductions, A (or Enter) only advances dialogue shown over the sentence, e.g. after a wrong answer, instead of also pressing *Submit* behind it. Switch: *Navigation* in the Mod tab.
 - **Evidence menu with a controller:** Y presents the selected evidence (instead of RB), and the button icon shows Y. LB and RB switch between Clues, Spells and People (wrapping around). Keyboard and mouse are unchanged. Switch: *Evidence Buttons* in the Mod tab.
+- **Autoplay delay:** with the game's *Autoplay* on, the mod waits longer after a line has finished before the next one starts: +1 s by default, from *Game default* up to +5 s in the Mod tab (*Autoplay Delay*), or up to 10 s in the config.
 - **In-game settings:** a *Mod* tab in the game's Settings menu, after *Workshop*, to change the mod's settings.
 
 Text that would not fit its box at the larger size (a very long line, name or description) is scaled down just enough to fit, but never below the game's own size.
@@ -66,6 +67,7 @@ Install writes `TyrionCuthbertLargerTextMod/config.ini`. Edit it with any text e
 enabled = true          ; master switch: false = the mod changes nothing
 scale = 1.5             ; text size, 1.1 to 2.0
 opacity = 0.99          ; dialogue panel background, 0.0 (transparent) to 1.0
+autoplay_delay = 1.0        ; autoplay: extra seconds before the next line, 0.0 (game default) to 10.0
 
 [features]
 dialogue_box = true           ; dialogue and narrator boxes

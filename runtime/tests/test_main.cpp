@@ -1045,6 +1045,35 @@ TEST(global_feature_reporting) {
     buttons_rt.report_disabled();
     CHECK(!buttons_rt.global_enabled("evidence_buttons"));
     CHECK(buttons_log.has("FEATURE evidence_buttons disabled"));
+    // The autoplay delay: on with any extra time, off at 0 (the game's own wait).
+    CHECK(rt.global_enabled("autoplay_delay"));
+    Settings no_delay = settings();
+    no_delay.autoplay_delay = 0.0;
+    MemLog delay_log;
+    Runtime delay_rt(no_delay, delay_log);
+    delay_rt.report_disabled();
+    CHECK(!delay_rt.global_enabled("autoplay_delay"));
+    CHECK(delay_log.has("FEATURE autoplay_delay disabled"));
+}
+
+TEST(config_autoplay_delay) {
+    const std::string base = "[general]\nscale = 1.5\nopacity = 1\n";
+    ConfigResult missing = parse_config(base);
+    CHECK_NEAR(missing.settings.autoplay_delay, 1.0);
+    CHECK(missing.warnings.empty());  // optional: older configs have no such line
+    ConfigResult zero = parse_config(base + "autoplay_delay = 0\n");
+    CHECK_NEAR(zero.settings.autoplay_delay, 0.0);
+    ConfigResult most = parse_config(base + "autoplay_delay = 10\n");
+    CHECK_NEAR(most.settings.autoplay_delay, 10.0);
+    for (const char *bad : {"-1", "11", "x"}) {
+        ConfigResult r = parse_config(base + "autoplay_delay = " + bad + "\n");
+        CHECK_NEAR(r.settings.autoplay_delay, 1.0);
+        CHECK(r.warnings.size() == 1);
+    }
+    Settings s;
+    s.autoplay_delay = 2.5;
+    ConfigUpdate u = config_update(s, "autoplay_delay");
+    CHECK(u.section == "general" && u.value == "2.5");
 }
 
 // --- config writing (in-game settings) -----------------------------------------
@@ -1097,7 +1126,7 @@ TEST(mod_controls_cover_every_setting) {
         keys.insert(c.key);
         CHECK(c.description && *c.description);
     }
-    CHECK(keys.count("enabled") && keys.count("scale") && keys.count("opacity"));
+    CHECK(keys.count("enabled") && keys.count("scale") && keys.count("opacity") && keys.count("autoplay_delay"));
     for (const char *k : kFeatureKeys) CHECK(keys.count(k));
     CHECK(keys.size() == mod_controls().size());
 }
@@ -1124,6 +1153,18 @@ TEST(mod_choices_round_trip) {
     CHECK(mod_choices("scale", s).labels[mod_choices("scale", s).index_of(1.25)] == "1.25x");
     CHECK(mod_choices("opacity", s).labels[mod_choices("opacity", s).index_of(0.5)] == "50%");
     CHECK(mod_choices("text_log", s).labels[0] == "On");
+    Choices delay = mod_choices("autoplay_delay", Settings());
+    CHECK(delay.values.size() == 8);
+    CHECK(delay.labels[0] == "Game default");
+    CHECK(delay.labels[delay.index_of(1.0)] == "+1 s");
+    CHECK(delay.labels[delay.index_of(0.5)] == "+0.5 s");
+    s.autoplay_delay = 0.75;
+    CHECK(mod_choices("autoplay_delay", s).labels[mod_choices("autoplay_delay", s).index_of(0.75)] == "+0.75 s");
+    Settings t;
+    set_mod_value("autoplay_delay", 20.0, t);
+    CHECK_NEAR(t.autoplay_delay, 10.0);
+    set_mod_value("autoplay_delay", -1.0, t);
+    CHECK_NEAR(t.autoplay_delay, 0.0);
 }
 
 // --- the Mod tab in the game's Settings menu ------------------------------------
@@ -1214,15 +1255,17 @@ TEST(settings_tab_added_after_workshop_once) {
     auto tabs = ui.settings_tabs(menu);
     CHECK(tabs.size() == 3 && tabs.back() == "LTM Mod");
 
-    // The template: header, seven rows (the last with one control), the description, the note;
+    // The template: header, seven full rows, the description, the note;
     // every setting navigable.
     Node *tmpl = ui.N(ui.settings_tab_prefab(menu, "LTM Mod"));
     CHECK(ui.find(tmpl, "Tab Header") && ui.N(ui.find(tmpl, "Tab Header"))->text == "Mod");
     CHECK(!ui.N(ui.find(tmpl, "Tab Header"))->comps.count(Comp::LocalizedText));
     CHECK(ui.child_count(tmpl) == 10);
-    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 7")) == 1);
+    CHECK(ui.child_count(ui.find(tmpl, "LTM Row 7")) == 2);
     Node *evidence = ui.N(ui.find(tmpl, "LTM Row 7/LTM evidence_buttons"));
     CHECK(evidence && ui.N(ui.find(evidence, "Title"))->text == "Evidence Buttons");
+    Node *delay = ui.N(ui.find(tmpl, "LTM Row 7/LTM autoplay_delay"));
+    CHECK(delay && ui.N(ui.find(delay, "Title"))->text == "Autoplay Delay");
     CHECK(ui.child_count(ui.find(tmpl, "LTM Row 6")) == 2 && ui.find(tmpl, "LTM Row 6/LTM selection_border"));
     Node *navigation = ui.N(ui.find(tmpl, "LTM Row 6/LTM gamepad_navigation"));
     CHECK(navigation && ui.N(ui.find(navigation, "Title"))->text == "Navigation");

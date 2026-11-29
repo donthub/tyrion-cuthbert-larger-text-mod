@@ -9,7 +9,7 @@
 namespace ltm {
 
 struct ModControl {
-    const char *key;    // "enabled", "scale", "opacity" or a feature key (config key)
+    const char *key;    // "enabled", "scale", "opacity", "autoplay_delay" or a feature key (config key)
     const char *label;  // shown in the tab
     const char *description;  // what it does, shown above the note while selected
 };

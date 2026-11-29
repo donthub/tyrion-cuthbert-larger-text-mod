@@ -41,6 +41,7 @@ GENERATED_RELS = (MOD_DIR_NAME + "/" + LOG_NAME, MOD_DIR_NAME + "/" + LOG_NAME +
 
 SCALE_MIN, SCALE_MAX, SCALE_DEFAULT = 1.1, 2.0, 1.5
 OPACITY_MIN, OPACITY_MAX, OPACITY_DEFAULT = 0.0, 1.0, 0.99
+AUTOPLAY_DELAY_MIN, AUTOPLAY_DELAY_MAX, AUTOPLAY_DELAY_DEFAULT = 0.0, 10.0, 1.0
 
 FEATURES = (
     ("dialogue_box", "Larger dialogue and narrator boxes"),
@@ -237,6 +238,7 @@ def default_settings():
         "enabled": True,
         "scale": SCALE_DEFAULT,
         "opacity": OPACITY_DEFAULT,
+        "autoplay_delay": AUTOPLAY_DELAY_DEFAULT,
         "features": {key: True for key in FEATURE_KEYS},
     }
 
@@ -276,9 +278,12 @@ def parse_config(text):
                 warnings.append("enabled: '{}' is not true/false; using default (true)".format(value))
             else:
                 settings["enabled"] = b
-        elif section == "general" and key in ("scale", "opacity"):
-            lo, hi, default = ((SCALE_MIN, SCALE_MAX, SCALE_DEFAULT) if key == "scale"
-                               else (OPACITY_MIN, OPACITY_MAX, OPACITY_DEFAULT))
+        elif section == "general" and key in ("scale", "opacity", "autoplay_delay"):
+            lo, hi, default = {
+                "scale": (SCALE_MIN, SCALE_MAX, SCALE_DEFAULT),
+                "opacity": (OPACITY_MIN, OPACITY_MAX, OPACITY_DEFAULT),
+                "autoplay_delay": (AUTOPLAY_DELAY_MIN, AUTOPLAY_DELAY_MAX, AUTOPLAY_DELAY_DEFAULT),
+            }[key]
             number = parse_number(value)
             if number is None:
                 warnings.append("{}: '{}' is not a number; using default ({})".format(key, value, default))
@@ -318,6 +323,9 @@ def default_config_text(scale=SCALE_DEFAULT, opacity=OPACITY_DEFAULT):
         "; Opacity of the dialogue and narrator panel backgrounds,",
         "; 0.0 (transparent) to 1.0 (opaque) (default 0.99).",
         "opacity = " + format_number(opacity),
+        "; Autoplay: extra seconds to wait after a line before the next one,",
+        "; 0.0 (the game's own wait) to 10.0 (default 1.0).",
+        "autoplay_delay = " + format_number(AUTOPLAY_DELAY_DEFAULT),
         "",
         "[features]",
         "; Set a feature to false to turn only that feature off.",
@@ -717,10 +725,15 @@ def plan_loader(game_dir, manifest, new_hash):
     )
 
 
+def _autoplay_delay_text(seconds):
+    return "+{} s".format(format_number(seconds)) if seconds > 0 else "game default"
+
+
 def _summary_lines(settings, warnings, game_dir, mod_dir):
     lines = [
         "  Scale:   {}".format(format_number(settings["scale"])),
         "  Opacity: {}".format(format_number(settings["opacity"])),
+        "  Autoplay delay: {}".format(_autoplay_delay_text(settings["autoplay_delay"])),
         "  Mod enabled (master switch): {}".format("yes" if settings["enabled"] else "NO - the mod changes nothing"),
     ]
     on = [k for k in FEATURE_KEYS if settings["features"][k]]
@@ -1005,6 +1018,7 @@ def cmd_status(args, platform):
                 settings, warnings = parse_config(f.read().decode("utf-8", "replace"))
             print("  Scale:   {}".format(format_number(settings["scale"])))
             print("  Opacity: {}".format(format_number(settings["opacity"])))
+            print("  Autoplay delay: {}".format(_autoplay_delay_text(settings["autoplay_delay"])))
             print("  Master switch (enabled): {}".format("on" if settings["enabled"] else "OFF"))
             for key in FEATURE_KEYS:
                 print("  Feature {:<22} {}".format(key + ":", "on" if settings["features"][key] else "off"))

@@ -142,6 +142,18 @@ ConfigResult parse_config(const std::string &text) {
             } else {
                 s.opacity = d;
             }
+        } else if (section == "general" && key == "autoplay_delay") {
+            // Optional: older configs have no such line, so a missing key is not reported.
+            double d;
+            if (!parse_number(value, d)) {
+                warn("autoplay_delay: '" + value + "' is not a number; using default (1.0)");
+                s.autoplay_delay = kDefaultAutoplayDelay;
+            } else if (d < 0.0 || d > kMaxAutoplayDelay) {
+                warn("autoplay_delay: " + value + " is outside 0.0-10.0; using default (1.0)");
+                s.autoplay_delay = kDefaultAutoplayDelay;
+            } else {
+                s.autoplay_delay = d;
+            }
         } else if (section == "features" && feature_keys.count(key)) {
             bool b;
             if (parse_bool(value, b)) s.features[key] = b;
@@ -170,6 +182,7 @@ ConfigUpdate config_update(const Settings &settings, const std::string &key) {
     if (key == "enabled") return {"general", key, settings.enabled ? "true" : "false"};
     if (key == "scale") return {"general", key, format_number(settings.scale)};
     if (key == "opacity") return {"general", key, format_number(settings.opacity)};
+    if (key == "autoplay_delay") return {"general", key, format_number(settings.autoplay_delay)};
     return {"features", key, settings.feature(key) ? "true" : "false"};
 }
 

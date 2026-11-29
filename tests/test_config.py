@@ -13,7 +13,7 @@ class ParseConfigTests(unittest.TestCase):
 
     def test_template_documents_every_key(self):
         text = ltm.default_config_text()
-        for key in ("enabled", "scale", "opacity") + ltm.FEATURE_KEYS:
+        for key in ("enabled", "scale", "opacity", "autoplay_delay") + ltm.FEATURE_KEYS:
             self.assertRegex(text, r"(?m)^{} = ".format(key))
         self.assertIn("1.1 to 2.0", text)
         self.assertIn("0.0 (transparent) to 1.0 (opaque)", text)
@@ -23,6 +23,19 @@ class ParseConfigTests(unittest.TestCase):
         self.assertEqual(settings, ltm.default_settings())
         self.assertTrue(any("scale is missing" in w for w in warnings))
         self.assertTrue(any("opacity is missing" in w for w in warnings))
+
+    def test_autoplay_delay(self):
+        base = "[general]\nscale = 1.5\nopacity = 1\n"
+        settings, warnings = ltm.parse_config(base)
+        self.assertEqual(settings["autoplay_delay"], ltm.AUTOPLAY_DELAY_DEFAULT)
+        self.assertEqual(warnings, [])  # optional: older configs have no such line
+        for value, expected in (("0", 0.0), ("2,5", 2.5), ("10", 10.0)):
+            settings, warnings = ltm.parse_config(base + "autoplay_delay = " + value + "\n")
+            self.assertEqual((settings["autoplay_delay"], warnings), (expected, []))
+        for value in ("-1", "10.5", "long"):
+            settings, warnings = ltm.parse_config(base + "autoplay_delay = " + value + "\n")
+            self.assertEqual(settings["autoplay_delay"], ltm.AUTOPLAY_DELAY_DEFAULT)
+            self.assertTrue(any(w.startswith("autoplay_delay:") for w in warnings))
 
     def test_valid_values(self):
         text = (

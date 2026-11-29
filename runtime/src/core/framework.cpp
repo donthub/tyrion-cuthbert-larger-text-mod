@@ -5,6 +5,7 @@
 namespace ltm {
 
 const char *const kSelectionBorder = "selection_border";
+const char *const kAutoplayDelay = "autoplay_delay";
 
 const char *comp_name(Comp c) {
     static const char *const names[] = {"TMP_Text", "SuperTextMesh", "RawImage", "Graphic",
@@ -58,9 +59,14 @@ Runtime::Runtime(const Settings &settings, Log &log, std::vector<std::unique_ptr
     Slot buttons;
     buttons.key = buttons.config_key = "evidence_buttons";
     slots_.push_back(std::move(buttons));
+    // Longer autoplay wait (FR-UI-54): a number, off at 0 (the game's own wait).
+    Slot delay;
+    delay.key = delay.config_key = kAutoplayDelay;
+    slots_.push_back(std::move(delay));
     for (Slot &slot : slots_) {
         if (slot.unit && slot.unit->always_on()) continue;
-        if (!settings_.enabled || !settings_.feature(slot.config_key)) slot.state = UnitState::Disabled;
+        bool on = slot.key == kAutoplayDelay ? settings_.autoplay_delay > 0.0 : settings_.feature(slot.config_key);
+        if (!settings_.enabled || !on) slot.state = UnitState::Disabled;
     }
 }
 

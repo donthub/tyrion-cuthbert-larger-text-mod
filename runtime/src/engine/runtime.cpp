@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <ctime>
 #include <functional>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -1563,6 +1564,64 @@ class FileStore : public ConfigStore {
 };
 std::unique_ptr<FileStore> g_store;
 
+// Longer autoplay wait (FR-UI-54). With autoplay on, the dialogue controller
+// (VisualNovel.DialogueBoxParams) waits `autoDelay` seconds after a line has
+// finished before the next line (its DelayNext coroutine). DelayNext itself is
+// not hookable: its callers have it inlined. The field is kept at the game's own
+// value plus the extra delay from the controller's Update, which Unity calls
+// every frame through the method pointer.
+struct AutoplayDelay {
+    Class *klass = nullptr;
+    il2cpp::FieldInfo *field = nullptr;
+    // Per controller: the game's own value and the value written last, so a
+    // value the game sets itself is picked up and the extra is never added twice.
+    std::map<Object *, std::pair<float, float>> seen;
+};
+AutoplayDelay g_delay;
+
+void on_dialogue_update(Object *self) {
+    if (!self || !g_delay.field) return;
+    // Update's body may be shared with other classes' Update.
+    if (il2cpp::il2cpp_object_get_class(self) != g_delay.klass) return;
+    if (!g_runtime->global_enabled(kAutoplayDelay)) return;
+    try {
+        float current = 0.0f;
+        il2cpp::il2cpp_field_get_value(self, g_delay.field, &current);
+        auto it = g_delay.seen.find(self);
+        if (it != g_delay.seen.end() && it->second.second == current) return;  // already lengthened
+        float wanted = current + static_cast<float>(g_runtime->settings().autoplay_delay);
+        il2cpp::il2cpp_field_set_value(self, g_delay.field, &wanted);
+        g_delay.seen[self] = {current, wanted};
+        char line[96];
+        std::snprintf(line, sizeof(line), "autoplay_delay: autoplay wait %.2f s -> %.2f s", current, wanted);
+        g_log.write(Level::Info, line);
+    } catch (const std::exception &e) {
+        g_runtime->global_failed(kAutoplayDelay, e.what());
+    }
+}
+
+void install_autoplay_delay() {
+    if (!g_runtime->global_enabled(kAutoplayDelay)) return;
+    auto fail = [](const std::string &reason) { g_runtime->global_failed(kAutoplayDelay, reason); };
+    Class *k = engine::find_class("VisualNovel", "DialogueBoxParams");
+    if (!k) return fail("DialogueBoxParams not found");
+    il2cpp::FieldInfo *f = il2cpp::il2cpp_class_get_field_from_name(k, "autoDelay");
+    if (!f) return fail("DialogueBoxParams.autoDelay not found");
+    char *t = il2cpp::il2cpp_type_get_name(il2cpp::il2cpp_field_get_type(f));
+    std::string type = t ? t : "";
+    if (t) il2cpp::il2cpp_free(t);
+    if (type != "System.Single") return fail("DialogueBoxParams.autoDelay is " + type + ", not a float");
+    const MethodInfo *m = engine::find_method(k, "Update", 0);
+    if (!m || !returns_as_shaped(m, Shape::Instance0))
+        return fail(std::string("DialogueBoxParams.Update ") + (m ? "has an unexpected return type" : "not found"));
+    std::string error;
+    if (!hook(m, Shape::Instance0, true, on_dialogue_update, error)) return fail("DialogueBoxParams.Update: " + error);
+    g_delay.klass = k;
+    g_delay.field = f;
+    g_log.write(Level::Debug, "hooked DialogueBoxParams.Update");
+    g_runtime->global_applied(kAutoplayDelay);
+}
+
 // `all` = false: only the settings tab (master switch off).
 void install(bool all) {
     g_classes = std::make_unique<engine::UnityClasses>();
@@ -1625,6 +1684,7 @@ void install(bool all) {
     }
     if (all) install_navigation();
     if (all) install_evidence_buttons();
+    if (all) install_autoplay_delay();
     for (int t = 0; t < kTargetCount; ++t) {
         if (!hooked[t]) g_runtime->target_unavailable(static_cast<Target>(t), "no hook point: " + reasons[t]);
     }
@@ -1723,7 +1783,7 @@ void runtime_start(void *self_module, void *game_assembly) {
     {
         std::ostringstream line;
         line << "settings: enabled=" << (s.enabled ? "true" : "false") << " scale=" << s.scale
-             << " opacity=" << s.opacity;
+             << " opacity=" << s.opacity << " autoplay_delay=" << s.autoplay_delay;
         for (const char *k : kFeatureKeys) line << " " << k << "=" << (s.feature(k) ? "on" : "off");
         g_log.write(Level::Info, line.str());
     }

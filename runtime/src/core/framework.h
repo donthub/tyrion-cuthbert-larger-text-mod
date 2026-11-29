@@ -16,6 +16,7 @@ enum class Level { Debug, Info, Warn, Error };
 
 // The config key of the selection border (a global, not a unit).
 extern const char *const kSelectionBorder;
+extern const char *const kAutoplayDelay;
 
 class Log {
   public:

@@ -10,6 +10,9 @@ constexpr double kDefaultScale = 1.5;
 constexpr double kMinScale = 1.1;
 constexpr double kMaxScale = 2.0;
 constexpr double kDefaultOpacity = 0.99;
+// Extra seconds added to the game's own autoplay wait between lines.
+constexpr double kDefaultAutoplayDelay = 1.0;
+constexpr double kMaxAutoplayDelay = 10.0;
 
 // Config keys of the feature switches, in display order.
 extern const char *const kFeatureKeys[10];
@@ -18,6 +21,7 @@ struct Settings {
     bool enabled = true;
     double scale = kDefaultScale;
     double opacity = kDefaultOpacity;
+    double autoplay_delay = kDefaultAutoplayDelay;  // [general] autoplay_delay, seconds
     bool debug = false;  // [general] debug: verbose log
     std::map<std::string, bool> features;  // every key of kFeatureKeys is present
 
@@ -49,7 +53,7 @@ std::string update_config(const std::string &text, const std::vector<ConfigUpdat
 std::string format_number(double value);
 
 // The config line for one setting: "general.scale", "features.text_log", ...
-// `key` is "enabled", "scale", "opacity" or a feature key.
+// `key` is "enabled", "scale", "opacity", "autoplay_delay" or a feature key.
 ConfigUpdate config_update(const Settings &settings, const std::string &key);
 
 // Reads and writes the config file. The runtime writes it only when the player

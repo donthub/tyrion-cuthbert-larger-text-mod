@@ -54,6 +54,7 @@ Loading sequence:
     body is folded with many other classes' `Awake` and is reached by unrelated objects.
   - `UnityEngine.UI.Selectable.FindSelectableOnLeft/Right/Up/Down` (result filter).
   - `Rewired.Player.GetButtonDown(string)` (result filter, FR-UI-53).
+  - `VisualNovel.DialogueBoxParams.Update` (prefix, FR-UI-54).
 - **Controller navigation (FR-UI-51).** The menus use Unity's automatic navigation (pause
   buttons and Settings tab buttons: Vertical with wrap-around; evidence tabs: Horizontal
   with wrap-around). `Selectable.FindSelectable` searches *every* active selectable in the
@@ -155,6 +156,16 @@ Loading sequence:
   `input` is set). `ControllerHelper.GetLastActiveController()` is not AOT-compiled
   in this build (throws `ExecutionEngineException`), hence the game's flag.
   Reported as `evidence_buttons` (*Evidence Buttons* in the Mod tab).
+- **Autoplay delay (FR-UI-54).** With autoplay on, `VisualNovel.DialogueBoxParams`
+  waits its `autoDelay` (`float`, seconds; the game's tooltip: "The delay between
+  each line of dialogue when autoplay is on") in the coroutine `DelayNext()` once a
+  line has finished. A hook on `DelayNext` itself never runs: its callers have it
+  inlined. Instead, a prefix on the controller's `Update`, which Unity calls through
+  the method pointer, sets `autoDelay` to the game's own value plus `autoplay_delay`. The
+  runtime remembers, per controller, the game's value and the value it wrote, so the
+  extra delay is never added twice and a value the game sets itself is picked up.
+  The hook compares the class of `self`, in case `Update`'s body is folded with other
+  classes'. Each change is logged. Reported as `autoplay_delay`, *disabled* at 0.
 - **Text log line restore (FR-UI-19).** Super Text Mesh's `rememberReadPosition`
   (the original mod's fix) has no effect in this build. While the log is open, the
   dialogue text is rebuilt and a fully revealed line is drawn unrevealed. The
@@ -282,6 +293,7 @@ by the runtime. Booleans accept `true/false/yes/no/on/off/1/0`.
 enabled = true      ; master switch
 scale = 1.5         ; 1.1 .. 2.0
 opacity = 0.99      ; 0.0 .. 1.0
+autoplay_delay = 1.0    ; 0.0 .. 10.0, optional (no warning when missing)
 
 [features]
 dialogue_box = true

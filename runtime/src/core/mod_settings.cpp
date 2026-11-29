@@ -28,6 +28,8 @@ const std::vector<ModControl> &mod_controls() {
          "A gold border around the selected save slot, evidence item or popup button."},
         {"evidence_buttons", "Evidence Buttons",
          "Evidence menu with a controller: Y presents, LB and RB switch between Clues, Spells and People."},
+        {"autoplay_delay", "Autoplay Delay",
+         "Autoplay: extra wait after a line has finished before the next line starts."},
     };
     return controls;
 }
@@ -60,6 +62,13 @@ std::string percent_label(double v) {
     return buf;
 }
 
+std::string delay_label(double v) {
+    if (std::fabs(v) < 1e-9) return "Game default";
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "+%g s", v);
+    return buf;
+}
+
 Choices steps(std::vector<double> values, double current, std::string (*label)(double)) {
     bool listed = false;
     for (double v : values) listed = listed || std::fabs(v - current) < 1e-9;
@@ -86,6 +95,9 @@ Choices mod_choices(const std::string &key, const Settings &current) {
     if (key == "opacity") {
         return steps({0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 0.95, 0.99, 1.0}, current.opacity, percent_label);
     }
+    if (key == "autoplay_delay") {
+        return steps({0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0}, current.autoplay_delay, delay_label);
+    }
     return Choices{{"On", "Off"}, {1.0, 0.0}};
 }
 
@@ -93,6 +105,7 @@ double mod_value(const std::string &key, const Settings &s) {
     if (key == "enabled") return s.enabled ? 1.0 : 0.0;
     if (key == "scale") return s.scale;
     if (key == "opacity") return s.opacity;
+    if (key == "autoplay_delay") return s.autoplay_delay;
     return s.feature(key) ? 1.0 : 0.0;
 }
 
@@ -100,6 +113,7 @@ void set_mod_value(const std::string &key, double value, Settings &s) {
     if (key == "enabled") s.enabled = value != 0.0;
     else if (key == "scale") s.scale = std::min(kMaxScale, std::max(kMinScale, value));
     else if (key == "opacity") s.opacity = std::min(1.0, std::max(0.0, value));
+    else if (key == "autoplay_delay") s.autoplay_delay = std::min(kMaxAutoplayDelay, std::max(0.0, value));
     else s.features[key] = value != 0.0;
 }
 

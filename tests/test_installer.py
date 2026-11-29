@@ -28,6 +28,7 @@ class InstallTests(ToolTestCase):
         self.assertEqual(warnings, [])
         self.assertIn("Scale:   1.5", out)
         self.assertIn("Opacity: 0.99", out)
+        self.assertIn("Autoplay delay: +1.0 s", out)
         self.assertIn("Features enabled:  dialogue_box, cross_examination", out)
         self.assertIn(os.path.join(self.mod, "config.ini"), out)
         self.assertIn(os.path.join(self.mod, "runtime.log"), out)
