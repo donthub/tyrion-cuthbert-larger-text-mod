@@ -318,7 +318,7 @@ class DialogueFitUnit : public Unit {
 // or re-times reading and fires no events.
 class LineRestoreUnit : public Unit {
   public:
-    LineRestoreUnit() : Unit("text_log_line_restore", "text_log", Target::DialogueBox) {}
+    LineRestoreUnit() : Unit("text_log_line_restore", "game_fixes", Target::DialogueBox) {}
     bool matches(Ui &, Handle) override { return true; }
     bool wants_tick() const override { return true; }
     void validate(Ui &ui, Handle root) override {

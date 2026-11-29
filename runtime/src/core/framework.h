@@ -19,6 +19,7 @@ extern const char *const kSelectionBorder;
 extern const char *const kAutoplayDelay;
 extern const char *const kSkipSeen;
 extern const char *const kPsychProfile;
+extern const char *const kInvestigationShortcuts;
 
 class Log {
   public:

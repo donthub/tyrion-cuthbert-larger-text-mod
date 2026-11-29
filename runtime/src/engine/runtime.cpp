@@ -946,7 +946,6 @@ void install_navigation() {
         }
     }
     g_runtime->global_applied(kNavigation);
-    install_investigation();
     install_deduction();
 }
 
@@ -1206,8 +1205,8 @@ void install_evidence_buttons() {
 // VisualNovel.MoveLocationMenu with a cancel button. None of them reads Start
 // or B. With a controller, Start ("Open Menus", as in dialogue) presses the
 // list's "Menus" option, and B ("Cancel") presses the shown back or cancel
-// button, as A on that button would (Button.OnSubmit). Part of the controller
-// navigation. Keyboard and mouse are unchanged.
+// button, as A on that button would (Button.OnSubmit). Keyboard and mouse are
+// unchanged. Reported as investigation_shortcuts ([features] navigation).
 
 enum class Screen { None, Options, Move, Choice };
 
@@ -1314,7 +1313,7 @@ Object *screen_of(Handle selected, Screen &kind) {
 }
 
 void investigation_frame() {
-    if (!g_inv.ready || !g_runtime->global_enabled(kNavigation)) return;
+    if (!g_inv.ready || !g_runtime->global_enabled(kInvestigationShortcuts)) return;
     try {
         // The frame callback can run more than once per Unity frame; the
         // buttons are read once per frame, so a press acts once.
@@ -1374,17 +1373,16 @@ void investigation_frame() {
     } catch (const std::exception &e) {
         // Only the shortcuts stop; the directional navigation stays.
         g_inv.ready = false;
-        g_log.write(Level::Error, std::string("investigation shortcuts stopped: ") + e.what());
+        g_runtime->global_failed(kInvestigationShortcuts, e.what());
     }
 }
 
-// Resolves what the shortcuts use; without it they stay off (logged) and the
-// rest of the navigation is unaffected.
+// Resolves what the shortcuts use; without it they stay off (reported) and the
+// directional navigation is unaffected.
 void install_investigation() {
+    if (!g_runtime->global_enabled(kInvestigationShortcuts)) return;
     Investigation &v = g_inv;
-    auto unavailable = [](const std::string &reason) {
-        g_log.write(Level::Warn, "investigation shortcuts unavailable: " + reason);
-    };
+    auto unavailable = [](const std::string &reason) { g_runtime->global_failed(kInvestigationShortcuts, reason); };
     v.button = g_classes->comp[static_cast<int>(Comp::Button)];
     Class *list = g_classes->comp[static_cast<int>(Comp::OptionButtonList)];
     Class *move = g_classes->comp[static_cast<int>(Comp::MoveLocationMenu)];
@@ -1428,7 +1426,7 @@ void install_investigation() {
     v.open_menus = pinned_string("Open Menus");
     v.cancel = pinned_string("Cancel");
     v.ready = true;
-    g_log.write(Level::Debug, "investigation shortcuts ready");
+    g_runtime->global_applied(kInvestigationShortcuts);
 }
 
 // --- deduction submit guard (FR-UI-51b) ----------------------------------------------
@@ -1441,7 +1439,8 @@ void install_investigation() {
 // is dropped unless, at the previous frame tick, the selection was already in
 // that prompt and it was awaiting, so the press that ends the dialogue and
 // brings the prompt back in the same frame doesn't submit either. Clicks
-// (OnPointerClick) are unchanged. Part of the controller navigation.
+// (OnPointerClick) are unchanged. Part of gamepad_navigation, a game fix
+// ([features] game_fixes).
 
 struct Deduction {
     Class *button = nullptr;
@@ -2471,6 +2470,7 @@ void install(bool all) {
         g_log.write(Level::Warn, "settings tab: " + skip_reason);
     }
     if (all) install_navigation();
+    if (all) install_investigation();
     if (all) install_evidence_buttons();
     if (all) install_autoplay_delay();
     if (all) install_skip_seen();

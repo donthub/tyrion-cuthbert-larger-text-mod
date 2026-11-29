@@ -8,6 +8,7 @@ const char *const kSelectionBorder = "selection_border";
 const char *const kAutoplayDelay = "autoplay_delay";
 const char *const kSkipSeen = "skip_seen";
 const char *const kPsychProfile = "psych_profile";
+const char *const kInvestigationShortcuts = "investigation_shortcuts";
 
 const char *comp_name(Comp c) {
     static const char *const names[] = {"TMP_Text", "SuperTextMesh", "RawImage", "Graphic",
@@ -49,11 +50,17 @@ Runtime::Runtime(const Settings &settings, Log &log, std::vector<std::unique_ptr
     Slot focus;
     focus.key = focus.config_key = "pause_when_unfocused";
     slots_.push_back(std::move(focus));
-    // Controller navigation (FR-UI-51), a global like the focus handling.
+    // Controller navigation (FR-UI-51) and the deduction Submit guard
+    // (FR-UI-51b), fixes for game bugs: a global like the focus handling.
     Slot navigation;
     navigation.key = "gamepad_navigation";
-    navigation.config_key = "navigation";
+    navigation.config_key = "game_fixes";
     slots_.push_back(std::move(navigation));
+    // Start and B in investigations (FR-UI-51a), handled by the engine side.
+    Slot shortcuts;
+    shortcuts.key = kInvestigationShortcuts;
+    shortcuts.config_key = "navigation";
+    slots_.push_back(std::move(shortcuts));
     // The gold border on the selection (FR-UI-52), kept up to date every frame.
     Slot border;
     border.key = kSelectionBorder;

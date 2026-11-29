@@ -559,10 +559,20 @@ TEST(feature_switch_off_changes_only_that_feature) {
     std::string before = snapshot(lg);
     rt.on_instance(ui, Target::TextLog, lg);
     CHECK(snapshot(lg) == before);
+    // The line restore is a game fix: it stays with Text Log off.
     Node *box = make_box(ui, Box::Dialogue);
     rt.on_instance(ui, Target::DialogueBox, box);
-    CHECK_NEAR(ui.path(box, "Container/Dialogue")->comps[Comp::Stm][Prop::StmRememberReadPosition], 0);
+    CHECK_NEAR(ui.path(box, "Container/Dialogue")->comps[Comp::Stm][Prop::StmRememberReadPosition], 1);
     CHECK_NEAR(ui.path(box, "Container")->rect.sizeDelta.y, 390);
+    // Game Fixes off: the line restore is off, the rest of the box unchanged.
+    MemLog fixes_log;
+    Settings f = settings();
+    f.features["game_fixes"] = false;
+    Runtime fixes_rt(f, fixes_log);
+    Node *plain = make_box(ui, Box::Dialogue);
+    fixes_rt.on_instance(ui, Target::DialogueBox, plain);
+    CHECK_NEAR(ui.path(plain, "Container/Dialogue")->comps[Comp::Stm][Prop::StmRememberReadPosition], 0);
+    CHECK_NEAR(ui.path(plain, "Container")->rect.sizeDelta.y, 390);
 }
 
 TEST(dialogue_text_fit_variants) {
@@ -1057,18 +1067,21 @@ TEST(global_feature_reporting) {
     rt.global_failed("pause_when_unfocused", "icall missing");
     CHECK(!rt.global_enabled("pause_when_unfocused"));
     CHECK(log.has("FEATURE pause_when_unfocused failed: icall missing"));
-    // Directional navigation and the evidence menu's controller buttons: on by
-    // default, off with the Navigation switch.
+    // The investigation shortcuts and the evidence menu's controller buttons: on
+    // by default, off with the Navigation switch; the directional navigation
+    // (a game fix) stays.
     CHECK(rt.global_enabled("gamepad_navigation"));
+    CHECK(rt.global_enabled("investigation_shortcuts"));
     CHECK(rt.global_enabled("evidence_buttons"));
     Settings off = settings();
     off.features["navigation"] = false;
     MemLog off_log;
     Runtime off_rt(off, off_log);
     off_rt.report_disabled();
-    CHECK(!off_rt.global_enabled("gamepad_navigation"));
+    CHECK(off_rt.global_enabled("gamepad_navigation"));
+    CHECK(!off_rt.global_enabled("investigation_shortcuts"));
     CHECK(!off_rt.global_enabled("evidence_buttons"));
-    CHECK(off_log.has("FEATURE gamepad_navigation disabled"));
+    CHECK(off_log.has("FEATURE investigation_shortcuts disabled"));
     CHECK(off_log.has("FEATURE evidence_buttons disabled"));
     CHECK(off_rt.global_enabled("skip_seen"));
     // The autoplay delay: on with any extra time, off at 0 (the game's own wait).
@@ -1089,7 +1102,7 @@ TEST(global_feature_reporting) {
     skip_rt.report_disabled();
     CHECK(!skip_rt.global_enabled("skip_seen"));
     CHECK(skip_log.has("FEATURE skip_seen disabled"));
-    // The profile bar fix: on by default, off with the Game Fixes switch.
+    // The game fixes: on by default, off with the Game Fixes switch.
     CHECK(rt.global_enabled("psych_profile"));
     Settings no_fixes = settings();
     no_fixes.features["game_fixes"] = false;
@@ -1097,8 +1110,13 @@ TEST(global_feature_reporting) {
     Runtime fixes_rt(no_fixes, fixes_log);
     fixes_rt.report_disabled();
     CHECK(!fixes_rt.global_enabled("psych_profile"));
+    CHECK(!fixes_rt.global_enabled("gamepad_navigation"));
     CHECK(fixes_log.has("FEATURE psych_profile disabled"));
+    CHECK(fixes_log.has("FEATURE gamepad_navigation disabled"));
+    CHECK(fixes_log.has("FEATURE text_log_line_restore disabled"));
     CHECK(fixes_rt.global_enabled("skip_seen"));
+    CHECK(fixes_rt.global_enabled("investigation_shortcuts"));
+    CHECK(fixes_rt.global_enabled("evidence_buttons"));
 }
 
 TEST(config_autoplay_delay) {
@@ -1307,25 +1325,26 @@ TEST(settings_tab_added_after_workshop_once) {
     CHECK(!ui.N(ui.find(tmpl, "Tab Header"))->comps.count(Comp::LocalizedText));
     CHECK(ui.child_count(tmpl) == 7);
     CHECK(ui.child_count(ui.find(tmpl, "LTM Row 5")) == 2);
-    Node *delay = ui.N(ui.find(tmpl, "LTM Row 4/LTM autoplay_delay"));
+    Node *delay = ui.N(ui.find(tmpl, "LTM Row 5/LTM autoplay_delay"));
     CHECK(delay && ui.N(ui.find(delay, "Title"))->text == "Autoplay Delay");
     Node *sizing = ui.N(ui.find(tmpl, "LTM Row 2/LTM sizing"));
     CHECK(sizing && ui.N(ui.find(sizing, "Title"))->text == "Sizing");
-    // Left column: the switches; right column: the other settings.
+    // Left column: Mod, Sizing, Navigation, Visibility, Text Log; right column:
+    // Game Fixes, Pause in Background, Text Size, Box Opacity, Autoplay Delay.
     for (const char *left : {"LTM Row 1/LTM enabled", "LTM Row 2/LTM sizing", "LTM Row 3/LTM navigation",
-                             "LTM Row 4/LTM text_log", "LTM Row 5/LTM visibility"})
+                             "LTM Row 4/LTM visibility", "LTM Row 5/LTM text_log"})
         CHECK(ui.find(tmpl, left) && ui.sibling_index(ui.find(tmpl, left)) == 0);
-    for (const char *right : {"LTM Row 1/LTM pause_when_unfocused", "LTM Row 2/LTM scale", "LTM Row 3/LTM opacity",
-                              "LTM Row 4/LTM autoplay_delay", "LTM Row 5/LTM game_fixes"})
+    for (const char *right : {"LTM Row 1/LTM game_fixes", "LTM Row 2/LTM pause_when_unfocused", "LTM Row 3/LTM scale",
+                              "LTM Row 4/LTM opacity", "LTM Row 5/LTM autoplay_delay"})
         CHECK(ui.find(tmpl, right) && ui.sibling_index(ui.find(tmpl, right)) == 1);
-    Node *text_log = ui.N(ui.find(tmpl, "LTM Row 4/LTM text_log"));
+    Node *text_log = ui.N(ui.find(tmpl, "LTM Row 5/LTM text_log"));
     CHECK(text_log && ui.N(ui.find(text_log, "Title"))->text == "Text Log");
     CHECK(ui.child_count(ui.find(tmpl, "LTM Row 4")) == 2);
     Node *navigation = ui.N(ui.find(tmpl, "LTM Row 3/LTM navigation"));
     CHECK(navigation && ui.N(ui.find(navigation, "Title"))->text == "Navigation");
-    Node *visibility = ui.N(ui.find(tmpl, "LTM Row 5/LTM visibility"));
+    Node *visibility = ui.N(ui.find(tmpl, "LTM Row 4/LTM visibility"));
     CHECK(visibility && ui.N(ui.find(visibility, "Title"))->text == "Visibility");
-    Node *fixes = ui.N(ui.find(tmpl, "LTM Row 5/LTM game_fixes"));
+    Node *fixes = ui.N(ui.find(tmpl, "LTM Row 1/LTM game_fixes"));
     CHECK(fixes && ui.N(ui.find(fixes, "Title"))->text == "Game Fixes");
     CHECK(ui.find(tmpl, "LTM Note") == nullptr);
     Node *description = ui.N(ui.find(tmpl, "LTM Description"));
@@ -1334,8 +1353,8 @@ TEST(settings_tab_added_after_workshop_once) {
     CHECK(description && ui.colors[description].b == 0.29f);  // gold, as the header
     CHECK(description && description->comps[Comp::Tmp][Prop::TmpFontSize] == 76 * 0.4);
     CHECK(ui.tab_options[tmpl].size() == mod_controls().size());
-    CHECK(ui.find(tmpl, "LTM Row 1/LTM enabled") && ui.find(tmpl, "LTM Row 1/LTM pause_when_unfocused"));
-    Node *scale_item = ui.N(ui.find(tmpl, "LTM Row 2/LTM scale"));
+    CHECK(ui.find(tmpl, "LTM Row 1/LTM enabled") && ui.find(tmpl, "LTM Row 2/LTM pause_when_unfocused"));
+    Node *scale_item = ui.N(ui.find(tmpl, "LTM Row 3/LTM scale"));
     CHECK(ui.N(ui.find(scale_item, "Title"))->text == "Text Size");
     CHECK((ui.strings[{scale_item, "settingName"}]) == "LTM scale");
     // The game's Gameplay prefab is untouched.
@@ -1370,8 +1389,8 @@ TEST(settings_tab_shows_and_saves_the_config) {
     CHECK(tab != nullptr);
     if (!tab) return;
     rt.on_frame(ui);
-    Node *scale = ui.N(ui.find(tab, "LTM Row 2/LTM scale/Dropdown"));
-    Node *log_dd = ui.N(ui.find(tab, "LTM Row 4/LTM text_log/Dropdown"));
+    Node *scale = ui.N(ui.find(tab, "LTM Row 3/LTM scale/Dropdown"));
+    Node *log_dd = ui.N(ui.find(tab, "LTM Row 5/LTM text_log/Dropdown"));
     Node *enabled = ui.N(ui.find(tab, "LTM Row 1/LTM enabled/Dropdown"));
     CHECK(ui.dropdown_options[scale].size() == 11);  // 1.25 kept as a choice
     CHECK(ui.dropdown_options[scale][static_cast<size_t>(ui.prop(scale, Comp::Dropdown, Prop::DropdownValue))] == "1.25x");
@@ -1383,7 +1402,7 @@ TEST(settings_tab_shows_and_saves_the_config) {
     // The selected control's description is shown above the note.
     Node *description = ui.N(ui.find(tab, "LTM Description"));
     CHECK(description && description->text.empty());
-    ui.selection = ui.N(ui.find(tab, "LTM Row 4/LTM text_log/Dropdown"));
+    ui.selection = ui.N(ui.find(tab, "LTM Row 5/LTM text_log/Dropdown"));
     rt.on_frame(ui);
     CHECK(description->text.rfind("Description", 0) != 0);  // no prefix
     CHECK(description->text.find("text log") != std::string::npos);
@@ -1418,7 +1437,7 @@ TEST(settings_tab_shows_and_saves_the_config) {
     store.text = "[general]\nscale = 1.1\nopacity = 0.0\n";
     Node *again = ui.load_tab(menu, "LTM Mod", ui.N(ui.find(menu, "Container")));
     rt.on_frame(ui);
-    Node *scale2 = ui.N(ui.find(again, "LTM Row 2/LTM scale/Dropdown"));
+    Node *scale2 = ui.N(ui.find(again, "LTM Row 3/LTM scale/Dropdown"));
     CHECK(ui.dropdown_options[scale2][static_cast<size_t>(ui.prop(scale2, Comp::Dropdown, Prop::DropdownValue))] == "1.1x");
     CHECK(store.writes == 3);
 }
@@ -1436,7 +1455,7 @@ TEST(settings_tab_saves_legacy_keys_of_a_group) {
     CHECK(tab != nullptr);
     if (!tab) return;
     rt.on_frame(ui);
-    Node *log_dd = ui.N(ui.find(tab, "LTM Row 4/LTM text_log/Dropdown"));
+    Node *log_dd = ui.N(ui.find(tab, "LTM Row 5/LTM text_log/Dropdown"));
     CHECK(ui.prop(log_dd, Comp::Dropdown, Prop::DropdownValue) == 1);  // Off: skip_seen is false
     ui.prop(log_dd, Comp::Dropdown, Prop::DropdownValue) = 0;
     rt.on_frame(ui);

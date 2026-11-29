@@ -79,7 +79,7 @@ Loading sequence:
   Unity would return null for. The
   `Navigation` struct's `m_Mode`/`m_WrapAround` are read from the boxed copy with
   `il2cpp_field_get_value`. Redirects are logged at debug level. Reported as
-  `gamepad_navigation` (`[features] navigation`, *Navigation* in the Mod tab).
+  `gamepad_navigation` (`[features] game_fixes`, *Game Fixes* in the Mod tab: a fix for a game bug).
 - **Investigation shortcuts (FR-UI-51a).** The investigation choice (Examine, Talk, Move,
   Present, Menus) is a `Courtroom.OptionButtonList` (`optionButtons`: `Courtroom.OptionButton`,
   name in `optionName`, object in `gameObj`). The Talk topics ("Conversations") are a
@@ -87,7 +87,7 @@ Loading sequence:
   entries) with a `backButton`, which is shown only where the game offers *Back* (not in plain
   dialogue choices). The Move screen is a `VisualNovel.MoveLocationMenu` with a `cancelButton`.
   None of them polls Start or B; in dialogue, `VisualNovel.DialogueToolbar` polls `"Open Menus"`
-  (`MENU_INPUT`). A frame tick (part of `gamepad_navigation`) runs once per Unity frame
+  (`MENU_INPUT`). A frame tick runs once per Unity frame
   (`Time.frameCount`; the canvas callback can fire several times per frame). It finds the
   screen at or above the EventSystem selection (re-walked only when the selection changes)
   and, when the selection was on the same screen in the previous frame (so a press that
@@ -98,8 +98,8 @@ Loading sequence:
   presses the active `backButton` / `cancelButton`. Presses use `Button.OnSubmit(null)`, i.e.
   as A would, and run right after the frame callback, outside `guarded`, so the hooks the
   game reaches while opening the menu still run. The option names are logged at debug level
-  when they change. Missing classes or members disable only the shortcuts (a warning), not
-  the navigation.
+  when they change. Missing classes or members disable only the shortcuts, not the
+  navigation. Reported as `investigation_shortcuts` (`[features] navigation`).
 - **Deduction submit guard (FR-UI-51b).** A deduction is a `Courtroom.DeductionPrompt`
   (`deductionFields`: `Courtroom.DeductionPromptField`; `OnConfirm()`; `bool awaiting`,
   set while `RunOptions` waits for an answer). It stays shown, its Submit button
@@ -112,7 +112,8 @@ Loading sequence:
   offer the deduction again within the same frame is dropped too. `OnPointerClick` is not
   hooked, so mouse clicks are unchanged; programmatic presses through `OnSubmit` outside a
   deduction are unaffected. Skips are logged at debug level. A missing class, field or hook
-  disables only the guard (a warning).
+  disables only the guard (a warning). Installed with `gamepad_navigation` (`[features]
+  game_fixes`).
 - **Save/Load menu (FR-UI-47 … FR-UI-50).** Each slot is a `VisualNovel.SaveMenuButton`
   (`Courtroom.CourtSaveMenuButton` in this build) below `Container/Viewport/Content`, with
   the TMP texts `Container/File Name` (the game writes `Save #N`) and `Container/Date`
@@ -245,7 +246,8 @@ Loading sequence:
   dialogue text is rebuilt and a fully revealed line is drawn unrevealed. The
   runtime records which line was fully revealed, and after the log closes it calls
   `SuperTextMesh.SetMesh(readTime)` for that same line. That call only redraws:
-  it does not start, stop or re-time reading and fires no events.
+  it does not start, stop or re-time reading and fires no events. A fix for a game bug:
+  `[features] game_fixes`.
 - **Shrink to fit (FR-UI-0d).** Three mechanisms, each with the floor "never below
   the game's own size":
   - Nameplate and character-info labels: TextMesh Pro auto-sizing, from the enlarged
@@ -375,11 +377,11 @@ autoplay_delay = 1.0    ; 0.0 .. 10.0, optional (no warning when missing)
 [features]
 sizing = true                 ; units dialogue_box, narrator_box, dialogue_text_fit, cross_examination,
                               ; cross_examination_text_fit, story_images, evidence_menu, evidence_notification
-text_log = true               ; units text_log, text_log_line_restore; global skip_seen
+text_log = true               ; unit text_log; global skip_seen
 pause_when_unfocused = true
-navigation = true             ; globals gamepad_navigation, evidence_buttons
+navigation = true             ; globals investigation_shortcuts, evidence_buttons
 visibility = true             ; unit save_menu; global selection_border
-game_fixes = true             ; global psych_profile
+game_fixes = true             ; unit text_log_line_restore; globals gamepad_navigation, psych_profile
 ```
 
 Each switch covers a group of units and globals (their keys, which name them in

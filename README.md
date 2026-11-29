@@ -5,12 +5,13 @@ Makes the game's text easier to read on small screens such as the Steam Deck:
 - **Dialogue, narrator and cross-examination boxes:** larger text and taller panels. The normal dialogue panel is as wide as the screen. The panel background opacity is configurable.
 - **Cross-examination:** *Press* and *Present* move to the top corners; the arrows sit above the panel.
 - **Story images and building plans:** shrink so they stay above the taller dialogue panel.
-- **Text log:** larger, wider, normal letter spacing. The current line no longer disappears when you close the log.
+- **Text log:** larger, wider, normal letter spacing. The current line no longer disappears when you close the log (fixes a bug of the game).
 - **Evidence menu (Clues, Spells, People):** larger description. The picture is on the right, with the same padding on its left and below it as between it and the panel edge. The details and View button stay beside it under the item name. When there are details, the description starts below the picture at full width; otherwise it starts below the name and wraps around the picture: lines beside it are narrower, and the text runs on at full width below it, without a gap.
 - **Evidence popup:** wider and larger, with the same picture-and-description layout: details beside the picture, and the description below the picture or, without details, wrapping around it.
 - **Save/Load menu:** dates are shown as `YYYY-MM-DD HH:mm` (24-hour), and the most recently saved slot is named *Save #N (latest)*, with "(latest)" in gold italics.
 - **Pause when unfocused:** the game no longer reacts to input while another window has focus.
-- **Controller navigation (fixes a bug of the game):** moving the selection in a menu stays on that menu's visible buttons and wraps around within it, instead of jumping to hidden buttons behind it, where the highlight disappeared. The Save/Load slots (empty ones too) and the evidence items (as a grid, by row and column) wrap around. In investigations, Start opens the menus from the Examine/Talk/Move/Present/Menus choice, as in dialogue, and B acts as *Back* on the *Talk* screen and as *Cancel* on the *Move* screen. In deductions, A (or Enter) only advances dialogue shown over the sentence, e.g. after a wrong answer, instead of also pressing *Submit* behind it.
+- **Controller navigation (fixes a bug of the game):** moving the selection in a menu stays on that menu's visible buttons and wraps around within it, instead of jumping to hidden buttons behind it, where the highlight disappeared. The Save/Load slots (empty ones too) and the evidence items (as a grid, by row and column) wrap around. In deductions, A (or Enter) only advances dialogue shown over the sentence, e.g. after a wrong answer, instead of also pressing *Submit* behind it.
+- **Investigation shortcuts:** Start opens the menus from the Examine/Talk/Move/Present/Menus choice, as in dialogue, and B acts as *Back* on the *Talk* screen and as *Cancel* on the *Move* screen.
 - **Evidence menu with a controller:** Y presents the selected evidence (instead of RB), and the button icon shows Y. LB and RB switch between Clues, Spells and People (wrapping around). Keyboard and mouse are unchanged.
 - **Autoplay delay:** with the game's *Autoplay* on, the mod waits longer after a line has finished before the next one starts: +1 s by default, from *Game default* up to +5 s in the Mod tab (*Autoplay Delay*), or up to 10 s in the config.
 - **Skip read text:** hold LT, Ctrl or the middle mouse button, or hold the mouse on the new *skip* button on the dialogue box (its icon shows LT with a controller), to skip lines you have already read, in this or any other save and playthrough. A skipped line is shown in full at once and the game moves on, as if you pressed A (so skipping also turns *Autoplay* off, as A does). Skipping stops at the first unread line, at choices, deductions and other interactive screens, and at cross-examination testimony. The mod keeps the read lines in `TyrionCuthbertLargerTextMod/seen_lines.txt`; lines read before this version are not in it yet.
@@ -61,11 +62,11 @@ Open *Settings* (from the title screen or the pause menu) and select **Mod**, be
 | Switch | Features |
 |---|---|
 | *Sizing* | dialogue, narrator and cross-examination boxes; story images; evidence menu and the evidence popup |
-| *Text Log* | text log; skipping read text |
+| *Text Log* | text log size; skipping read text |
 | *Pause in Background* | pause when unfocused |
-| *Navigation* | controller navigation; evidence menu with a controller |
+| *Navigation* | Start/B in investigations; evidence menu with a controller |
 | *Visibility* | Save/Load menu dates and "(latest)"; selection border |
-| *Game Fixes* | the Psychological Profile after Move or loading a save |
+| *Game Fixes* | controller navigation in menus; A in deductions; the current line after closing the text log; the Psychological Profile after Move or loading a save |
 
  A change is saved to `config.ini` immediately and **takes effect the next time the game starts**.
 
@@ -84,11 +85,11 @@ autoplay_delay = 1.0        ; autoplay: extra seconds before the next line, 0.0 
 
 [features]
 sizing = true                 ; dialogue/narrator/cross-examination boxes, story images, evidence menu and popup
-text_log = true               ; text log size/width, the line-restore fix, skipping read lines
+text_log = true               ; text log size/width, skipping read lines
 pause_when_unfocused = true   ; ignore input while the game is in the background
-navigation = true             ; controller navigation fixes; evidence menu: Y presents, LB/RB switch tabs
+navigation = true             ; Start/B in investigations; evidence menu: Y presents, LB/RB switch tabs
 visibility = true             ; Save/Load menu: ISO dates, "(latest)" marker; gold border on the selection
-game_fixes = true             ; game bug fixes: the Psychological Profile comes back after Move or loading
+game_fixes = true             ; game bug fixes: menu navigation, deduction Submit, text log line, Psychological Profile
 ```
 
 Earlier versions had one switch per feature (`dialogue_box`, `story_images`, `skip_seen`, ...). Those keys are still read: a group is on only if all of its keys are true. Install rewrites them to the group keys.

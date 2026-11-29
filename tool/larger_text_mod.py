@@ -52,13 +52,14 @@ FEATURES = (
                "and a larger evidence popup"),
     ("text_log", "Larger text log; hold LT, Ctrl, the middle mouse button or the Skip button to skip lines read before"),
     ("pause_when_unfocused", "Game pauses while another window has focus"),
-    ("navigation", "Controller navigation stays in the open menu, wraps in lists and the evidence grid; Start/B in "
-                   "investigations; A in deductions skips Submit during dialogue; evidence menu: Y presents, "
+    ("navigation", "Controller shortcuts: Start/B in investigations; evidence menu: Y presents, "
                    "LB/RB switch Clues/Spells/People"),
     ("visibility", "Save/Load menu: YYYY-MM-DD HH:mm dates, newest save marked (latest); gold border on the "
                    "selected save slot, evidence item and popup button"),
-    ("game_fixes", "Fixes for game bugs: a person's Psychological Profile comes back when you return to their "
-                   "location with Move or load a save made while it was shown"),
+    ("game_fixes", "Fixes for game bugs: controller navigation stays in the open menu, wraps in lists, the "
+                   "Save/Load slots and the evidence grid; A in deductions skips Submit during dialogue; the current "
+                   "line stays after closing the text log; a person's Psychological Profile comes back after Move or "
+                   "loading a save made while it was shown"),
 )
 FEATURE_KEYS = tuple(key for key, _ in FEATURES)
 

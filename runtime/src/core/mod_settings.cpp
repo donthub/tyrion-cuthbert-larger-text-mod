@@ -7,25 +7,26 @@
 namespace ltm {
 
 const std::vector<ModControl> &mod_controls() {
-    // Two per row, left then right: the switches on the left, the others on the
-    // right; Game Fixes, a switch, completes the last row.
+    // Two per row, left then right. Left: Mod, Sizing, Navigation, Visibility,
+    // Text Log; right: Game Fixes, Pause in Background, Text Size, Box Opacity,
+    // Autoplay Delay.
     static const std::vector<ModControl> controls = {
         {"enabled", "Mod", "Master switch. Off: the mod changes nothing in the game except this tab."},
-        {"pause_when_unfocused", "Pause in Background", "The game ignores input while another window has focus."},
+        {"game_fixes", "Game Fixes",
+         "Fixes for bugs of the game: controller selection stays on the visible buttons of the open menu and wraps around within it; A doesn't press Submit during deduction dialogue; the current line stays after closing the text log; a person's Psychological Profile comes back after Move or loading a save made while it was shown."},
         {"sizing", "Sizing",
          "Larger text and taller dialogue, narrator and testimony boxes; the dialogue panel is as wide as the screen, Press and Present move to the top corners. Story images shrink to stay above the panel. Clues, Spells, People and the evidence popup: larger description, with the picture on the right."},
-        {"scale", "Text Size", "How much larger the text in the dialogue, testimony, text log and evidence boxes is."},
+        {"pause_when_unfocused", "Pause in Background", "The game ignores input while another window has focus."},
         {"navigation", "Navigation",
-         "Controller selection stays on the visible buttons of the open menu and wraps around within it. Start opens the menus and B goes back in investigations; A doesn't press Submit during deduction dialogue. Evidence menu: Y presents, LB and RB switch tabs."},
-        {"opacity", "Box Opacity", "Background opacity of the dialogue, narrator and cross-examination panels."},
-        {"text_log", "Text Log",
-         "Larger, wider text log with normal letter spacing; the current line stays after closing the log. Hold LT, Ctrl, the middle mouse button or the Skip button to skip lines you have read before, in any save."},
-        {"autoplay_delay", "Autoplay Delay",
-         "Autoplay: extra wait after a line has finished before the next line starts."},
+         "Controller shortcuts: Start opens the menus and B goes back in investigations. Evidence menu: Y presents, LB and RB switch tabs."},
+        {"scale", "Text Size", "How much larger the text in the dialogue, testimony, text log and evidence boxes is."},
         {"visibility", "Visibility",
          "Save/Load menu: dates as YYYY-MM-DD HH:mm and the newest save marked (latest). A gold border around the selected save slot, evidence item or popup button."},
-        {"game_fixes", "Game Fixes",
-         "Fixes for bugs of the game: a person's Psychological Profile comes back when you return to their location with Move or load a save made while it was shown."},
+        {"opacity", "Box Opacity", "Background opacity of the dialogue, narrator and cross-examination panels."},
+        {"text_log", "Text Log",
+         "Larger, wider text log with normal letter spacing. Hold LT, Ctrl, the middle mouse button or the Skip button to skip lines you have read before, in any save."},
+        {"autoplay_delay", "Autoplay Delay",
+         "Autoplay: extra wait after a line has finished before the next line starts."},
     };
     return controls;
 }
