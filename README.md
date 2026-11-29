@@ -1,6 +1,6 @@
-# Tyrion Cuthbert: Attorney of the Arcane – Larger Text Mod
+# Tyrion Cuthbert: Attorney of the Arcane – Larger Text (and Quality of Life) Mod
 
-Makes the game's text easier to read on small screens such as the Steam Deck:
+Makes the game's text easier to read on small screens such as the Steam Deck, and adds quality-of-life improvements and bug fixes:
 
 - **Dialogue, narrator and cross-examination boxes:** larger text and taller panels. The normal dialogue panel is as wide as the screen. The panel background opacity is configurable.
 - **Cross-examination:** *Press* and *Present* move to the top corners; the arrows sit above the panel.
@@ -8,6 +8,8 @@ Makes the game's text easier to read on small screens such as the Steam Deck:
 - **Text log:** larger, wider, normal letter spacing. The current line no longer disappears when you close the log (fixes a bug of the game).
 - **Evidence menu (Clues, Spells, People):** larger description. The picture is on the right, with the same padding on its left and below it as between it and the panel edge. The details and View button stay beside it under the item name. When there are details, the description starts below the picture at full width; otherwise it starts below the name and wraps around the picture: lines beside it are narrower, and the text runs on at full width below it, without a gap.
 - **Evidence popup:** wider and larger, with the same picture-and-description layout: details beside the picture, and the description below the picture or, without details, wrapping around it.
+- **Psychological Profile:** the description shown when you expand a profile (LB, or a click on it) is larger, and the panel grows with it so the whole description stays readable. The heading keeps its size.
+- **Shrink to fit:** text that would not fit its box at the larger size (a very long line, name or description) is scaled down just enough to fit, but never below the game's own size.
 - **Save/Load menu:** dates are shown as `YYYY-MM-DD HH:mm` (24-hour), and the most recently saved slot is named *Save #N (latest)*, with "(latest)" in gold italics.
 - **Pause when unfocused:** the game no longer reacts to input while another window has focus.
 - **Controller navigation (fixes a bug of the game):** moving the selection in a menu stays on that menu's visible buttons and wraps around within it, instead of jumping to hidden buttons behind it, where the highlight disappeared. The Save/Load slots (empty ones too) and the evidence items (as a grid, by row and column) wrap around. In deductions, A (or Enter) only advances dialogue shown over the sentence, e.g. after a wrong answer, instead of also pressing *Submit* behind it.
@@ -17,8 +19,6 @@ Makes the game's text easier to read on small screens such as the Steam Deck:
 - **Skip read text:** hold LT, Ctrl or the middle mouse button, or hold the mouse on the new *skip* button on the dialogue box (its icon shows LT with a controller), to skip lines you have already read, in this or any other save and playthrough. A skipped line is shown in full at once and the game moves on, as if you pressed A (so skipping also turns *Autoplay* off, as A does). Skipping stops at the first unread line, at choices, deductions and other interactive screens, and at cross-examination testimony. The mod keeps the read lines in `TyrionCuthbertLargerTextMod/seen_lines.txt`; lines read before this version are not in it yet.
 - **Psychological Profile after Move or loading (fixes a bug of the game):** in investigations, a person's *Psychological Profile* bar disappeared when you used *Move* to go elsewhere and came back, or when you loaded a save made while it was shown, and the game did not show it again, which could block progress. The mod now shows it again. The game's saves have no place for this bar, so the mod remembers which saves had it in `TyrionCuthbertLargerTextMod/psych_saves.txt`; saves made before this version are not in it.
 - **In-game settings:** a *Mod* tab in the game's Settings menu, after *Workshop*, to change the mod's settings.
-
-Text that would not fit its box at the larger size (a very long line, name or description) is scaled down just enough to fit, but never below the game's own size.
 
 The mod works at runtime: a small loader (`version.dll`) applies the changes in memory when the game starts. **No game file is modified**, save files are never touched, and Uninstall removes everything the mod added.
 

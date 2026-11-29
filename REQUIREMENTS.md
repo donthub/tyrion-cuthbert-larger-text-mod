@@ -1,4 +1,4 @@
-# Tyrion Cuthbert: Attorney of the Arcane – Larger Text Mod
+# Tyrion Cuthbert: Attorney of the Arcane – Larger Text (and Quality of Life) Mod
 ## Requirements Specification (reimplementation)
 
 | | |
