@@ -69,6 +69,7 @@ enum class Comp {
     MoveLocationMenu,     // VisualNovel.MoveLocationMenu
     BasicDialogueChoice,  // VisualNovel.BasicDialogueChoice
     DeductionPrompt,      // Courtroom.DeductionPrompt: the deductions (FR-UI-51b)
+    PsychProfileGUI,      // Courtroom.PsychProfileGUI: the expandable Psychological Profile
     Count
 };
 

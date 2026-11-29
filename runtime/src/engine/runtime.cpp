@@ -366,6 +366,7 @@ Comp comp_of(Target t) {
         case Target::ImageDisplay: return Comp::ImageDisplay;
         case Target::SettingsMenu: return Comp::SettingsMenu;
         case Target::SaveMenu: return Comp::SaveMenu;
+        case Target::PsychProfile: return Comp::PsychProfileGUI;
     }
     return Comp::Count;
 }
@@ -432,6 +433,85 @@ void run_command(const std::string &line) {
     for (std::string p; std::getline(in, p, '|');) parts.push_back(p);
     if (parts.size() == 2 && parts[0] == "dump") {
         dump_classes("[debug]\ndump_classes = " + parts[1] + "\n");
+        return;
+    }
+    if (parts.size() == 2 && parts[0] == "tree") {
+        // tree|Namespace.Class: logs the hierarchy below the first live instance's
+        // object (inactive objects included): components, text sizes and rects.
+        size_t dot = parts[1].rfind('.');
+        std::string ns = dot == std::string::npos ? "" : parts[1].substr(0, dot);
+        std::string cls = dot == std::string::npos ? parts[1] : parts[1].substr(dot + 1);
+        Class *k = engine::find_class(ns.c_str(), cls.c_str());
+        if (!k) throw EngineError("class not found");
+        Class *object = engine::find_class("UnityEngine", "Object");
+        Class *go_class = engine::find_class("UnityEngine", "GameObject");
+        Class *component = engine::find_class("UnityEngine", "Component");
+        int32_t include_inactive = 1;  // FindObjectsInactive.Include
+        const MethodInfo *find = engine::find_method(object, "FindFirstObjectByType", 2);
+        Object *self = find ? invoke(find, nullptr, {engine::type_object(k), &include_inactive})
+                            : invoke(method(object, "FindFirstObjectByType", 1, {"System.Type"}), nullptr,
+                                     {engine::type_object(k)});
+        if (!self) throw EngineError("no live instance");
+        Handle root = g_ui->game_object_of(self);
+        const MethodInfo *get_components = method(go_class, "GetComponents", 1, {"System.Type"});
+        auto f2 = [](float v) {
+            char b[32];
+            std::snprintf(b, sizeof(b), "%.1f", v);
+            return std::string(b);
+        };
+        std::function<void(Handle, const std::string &)> walk = [&](Handle go, const std::string &path) {
+            std::string line = "debug: tree " + path + (g_ui->active_self(go) ? "" : " (inactive)");
+            Object *array = invoke(get_components, reinterpret_cast<Object *>(go), {engine::type_object(component)});
+            if (array) {
+                auto *raw = reinterpret_cast<uint8_t *>(array);
+                size_t count = *reinterpret_cast<uintptr_t *>(raw + 3 * sizeof(void *));
+                Object **items = reinterpret_cast<Object **>(raw + 4 * sizeof(void *));
+                line += " [";
+                for (size_t i = 0; i < count; ++i) line += (i ? ", " : "") + (items[i] ? engine::class_name(items[i]) : "?");
+                line += "]";
+            }
+            RectData r = g_ui->rect(go);
+            Vec2 size = g_ui->rect_size(go);
+            line += " anchors (" + f2(r.anchorMin.x) + "," + f2(r.anchorMin.y) + ")-(" + f2(r.anchorMax.x) + "," +
+                    f2(r.anchorMax.y) + ") pos (" + f2(r.anchoredPosition.x) + "," + f2(r.anchoredPosition.y) +
+                    ") delta (" + f2(r.sizeDelta.x) + "," + f2(r.sizeDelta.y) + ") pivot (" + f2(r.pivot.x) + "," +
+                    f2(r.pivot.y) + ") size " + f2(size.x) + "x" + f2(size.y);
+            auto prop = [&](Comp c, Prop p) {
+                try {
+                    return f2(static_cast<float>(g_ui->get(go, c, p)));
+                } catch (const std::exception &) {
+                    return std::string("?");
+                }
+            };
+            if (g_ui->has(go, Comp::Tmp))
+                line += " tmp size " + prop(Comp::Tmp, Prop::TmpFontSize) + " auto " + prop(Comp::Tmp, Prop::TmpAutoSize) +
+                        " min " + prop(Comp::Tmp, Prop::TmpFontSizeMin) + " max " + prop(Comp::Tmp, Prop::TmpFontSizeMax) +
+                        " overflow " + prop(Comp::Tmp, Prop::TmpOverflowMode);
+            if (g_ui->has(go, Comp::Stm)) line += " stm size " + prop(Comp::Stm, Prop::StmSize);
+            for (Comp c : {Comp::VLayout, Comp::HLayout})
+                if (g_ui->has(go, c))
+                    line += std::string(" ") + comp_name(c) + " spacing " + prop(c, Prop::LgSpacing) + " ctrlH " +
+                            prop(c, Prop::LgControlHeight) + " expandH " + prop(c, Prop::LgExpandHeight);
+            if (g_ui->has(go, Comp::SizeFitter))
+                line += " fitter h " + prop(Comp::SizeFitter, Prop::FitHorizontal) + " v " +
+                        prop(Comp::SizeFitter, Prop::FitVertical);
+            if (g_ui->has(go, Comp::LayoutElement))
+                line += " element ignore " + prop(Comp::LayoutElement, Prop::LeIgnoreLayout) + " prefH " +
+                        prop(Comp::LayoutElement, Prop::LePreferredHeight) + " minH " +
+                        prop(Comp::LayoutElement, Prop::LeMinHeight);
+            g_log.write(Level::Info, line);
+            for (int i = 0, n = g_ui->child_count(go); i < n; ++i) {
+                Handle c = g_ui->child(go, i);
+                walk(c, path + "/" + g_ui->name(c));
+            }
+        };
+        try {
+            walk(root, g_ui->name(root));
+        } catch (...) {
+            g_ui->end_call();
+            throw;
+        }
+        g_ui->end_call();
         return;
     }
     if (parts.size() == 1 && parts[0] == "background") {
@@ -757,6 +837,10 @@ const HookSpec kHooks[] = {
     // code folding), so a hook there runs for unrelated objects at start-up.
     // LoadMenu fills the slots each time the menu opens.
     {Target::SaveMenu, "VisualNovel", "SaveMenu", "LoadMenu", 1, Shape::InstanceStr1, false},
+    // The class has no Awake; Start runs before its first frame is drawn, and
+    // SetText (before the text is assigned) covers a Start the hook misses.
+    {Target::PsychProfile, "Courtroom", "PsychProfileGUI", "Start", 0, Shape::Instance0, false},
+    {Target::PsychProfile, "Courtroom", "PsychProfileGUI", "SetText", 1, Shape::InstanceStr1, true},
 };
 
 // SettingsMenu.lastTab is static: the tab shown last in this session, reopened

@@ -127,6 +127,25 @@ static Node *make_image(FakeUi &ui) {
     return root;
 }
 
+static Node *make_psych(FakeUi &ui) {
+    Node *root = ui.node("Psychological Profile(Clone)");
+    root->comps[Comp::PsychProfileGUI];
+    root->comps[Comp::VLayout][Prop::LgSpacing] = 22;
+    root->comps[Comp::SizeFitter][Prop::FitVertical] = 1;
+    Node *header = ui.path(root, "Header");
+    header->comps[Comp::Tmp][Prop::TmpFontSize] = 31.5;
+    header->comps[Comp::Tmp][Prop::TmpAutoSize] = 1;
+    header->comps[Comp::Tmp][Prop::TmpFontSizeMin] = 18;
+    header->comps[Comp::Tmp][Prop::TmpFontSizeMax] = 32;
+    Node *text = ui.path(root, "Text (TMP)");
+    text->comps[Comp::Tmp][Prop::TmpFontSize] = 20;
+    text->comps[Comp::Tmp][Prop::TmpAutoSize] = 0;
+    text->comps[Comp::Tmp][Prop::TmpFontSizeMin] = 18;
+    text->comps[Comp::Tmp][Prop::TmpFontSizeMax] = 72;
+    text->comps[Comp::SizeFitter][Prop::FitVertical] = 2;
+    return root;
+}
+
 static Node *make_log(FakeUi &ui) {
     Node *root = ui.node("Text Log(Clone)");
     root->comps[Comp::TextLogGUI];
@@ -618,6 +637,55 @@ TEST(story_image_clears_the_taller_panel) {
     RectData r = ui.path(img, "Image")->rect;
     CHECK_NEAR(layout::image_bottom(r), 50 + 580 + 10);
     CHECK_NEAR(-r.anchoredPosition.y - r.sizeDelta.y / 2, 50);
+}
+
+TEST(psych_profile_description_grows_once) {
+    FakeUi ui;
+    MemLog log;
+    Runtime rt(settings(1.5), log);
+    Node *profile = make_psych(ui);
+    rt.on_instance(ui, Target::PsychProfile, profile);
+    CHECK(log.has("FEATURE psych_profile_text applied"));
+    Node *text = ui.path(profile, "Text (TMP)");
+    CHECK_NEAR(text->comps[Comp::Tmp][Prop::TmpFontSize], 30);
+    CHECK_NEAR(text->comps[Comp::Tmp][Prop::TmpAutoSize], 0);
+    CHECK_NEAR(text->comps[Comp::Tmp][Prop::TmpFontSizeMin], 18);
+    // Only the description: the header keeps the game's size.
+    CHECK_NEAR(ui.path(profile, "Header")->comps[Comp::Tmp][Prop::TmpFontSize], 31.5);
+    // Announced again (Start, then SetText): never compounds.
+    rt.on_instance(ui, Target::PsychProfile, profile);
+    CHECK_NEAR(text->comps[Comp::Tmp][Prop::TmpFontSize], 30);
+    // A copy of an enlarged profile is left as it is.
+    Node *copy = make_psych(ui);
+    ui.path(copy, "Text (TMP)")->comps[Comp::Tmp][Prop::TmpFontSize] = 30;
+    rt.on_instance(ui, Target::PsychProfile, copy);
+    CHECK_NEAR(ui.path(copy, "Text (TMP)")->comps[Comp::Tmp][Prop::TmpFontSize], 30);
+    // The next profile gets the same size.
+    Node *next = make_psych(ui);
+    rt.on_instance(ui, Target::PsychProfile, next);
+    CHECK_NEAR(ui.path(next, "Text (TMP)")->comps[Comp::Tmp][Prop::TmpFontSize], 30);
+}
+
+TEST(psych_profile_with_a_fixed_height_is_skipped) {
+    FakeUi ui;
+    MemLog log;
+    Runtime rt(settings(2.0), log);
+    Node *profile = make_psych(ui);
+    ui.path(profile, "Text (TMP)")->comps[Comp::SizeFitter][Prop::FitVertical] = 0;
+    std::string before = snapshot(profile);
+    rt.on_instance(ui, Target::PsychProfile, profile);
+    CHECK(log.has("FEATURE psych_profile_text skipped: profile description has a fixed height"));
+    CHECK(snapshot(profile) == before);
+
+    FakeUi ui2;
+    MemLog log2;
+    Runtime rt2(settings(2.0), log2);
+    Node *renamed = make_psych(ui2);
+    ui2.path(renamed, "Text (TMP)")->name = "Description";
+    std::string before2 = snapshot(renamed);
+    rt2.on_instance(ui2, Target::PsychProfile, renamed);
+    CHECK(log2.has("FEATURE psych_profile_text skipped: missing 'Text (TMP)'"));
+    CHECK(snapshot(renamed) == before2);
 }
 
 TEST(text_log_entries) {

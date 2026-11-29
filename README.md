@@ -61,7 +61,7 @@ Open *Settings* (from the title screen or the pause menu) and select **Mod**, be
 
 | Switch | Features |
 |---|---|
-| *Sizing* | dialogue, narrator and cross-examination boxes; story images; evidence menu and the evidence popup |
+| *Sizing* | dialogue, narrator and cross-examination boxes; story images; evidence menu and the evidence popup; the expanded Psychological Profile |
 | *Text Log* | text log size; skipping read text |
 | *Pause in Background* | pause when unfocused |
 | *Navigation* | Start/B in investigations; the investigation choice keeps the option used last; evidence menu with a controller |
@@ -84,7 +84,7 @@ opacity = 0.99          ; dialogue panel background, 0.0 (transparent) to 1.0
 autoplay_delay = 1.0        ; autoplay: extra seconds before the next line, 0.0 (game default) to 10.0
 
 [features]
-sizing = true                 ; dialogue/narrator/cross-examination boxes, story images, evidence menu and popup
+sizing = true                 ; dialogue/narrator/cross-examination boxes, story images, evidence menu and popup, Psychological Profile
 text_log = true               ; text log size/width, skipping read lines
 pause_when_unfocused = true   ; ignore input while the game is in the background
 navigation = true             ; Start/B in investigations, choice keeps its option; evidence menu: Y presents, LB/RB switch tabs
@@ -197,7 +197,7 @@ press|text log
 dump|Courtroom.ItemMenu
 ```
 
-The commands are `background`, `call`, `callf`, `click`, `press`, `get`, `getstatic` and `dump`; see `runtime/src/engine/runtime.cpp`. Never ship a config with this enabled.
+The commands are `background`, `call`, `callf`, `click`, `press`, `get`, `getstatic`, `dump` and `tree` (logs the objects below a class's first live instance); see `runtime/src/engine/runtime.cpp`. Never ship a config with this enabled.
 
 ### Publishing a release
 

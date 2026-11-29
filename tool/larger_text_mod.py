@@ -49,7 +49,7 @@ AUTOPLAY_DELAY_MIN, AUTOPLAY_DELAY_MAX, AUTOPLAY_DELAY_DEFAULT = 0.0, 10.0, 1.0
 FEATURES = (
     ("sizing", "Larger dialogue, narrator and cross-examination boxes (Press/Present in the top corners); "
                "story images shrink to stay above them; larger evidence menu text with the picture on the right, "
-               "and a larger evidence popup"),
+               "a larger evidence popup, and larger text in the expanded Psychological Profile"),
     ("text_log", "Larger text log; hold LT, Ctrl, the middle mouse button or the Skip button to skip lines read before"),
     ("pause_when_unfocused", "Game pauses while another window has focus"),
     ("navigation", "Controller shortcuts: Start/B in investigations; the investigation choice keeps the option "

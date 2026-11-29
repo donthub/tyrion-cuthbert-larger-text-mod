@@ -18,8 +18,8 @@ namespace ltm {
 struct AlreadyApplied {};
 
 // Which game controller announced a new UI instance.
-enum class Target { DialogueBox, TextLog, ItemMenu, Notification, ImageDisplay, SettingsMenu, SaveMenu };
-constexpr int kTargetCount = 7;
+enum class Target { DialogueBox, TextLog, ItemMenu, Notification, ImageDisplay, SettingsMenu, SaveMenu, PsychProfile };
+constexpr int kTargetCount = 8;
 
 // State shared between units.
 struct Shared {

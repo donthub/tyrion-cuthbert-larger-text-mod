@@ -55,6 +55,7 @@ Loading sequence:
   - `UnityEngine.UI.Selectable.FindSelectableOnLeft/Right/Up/Down` (result filter).
   - `Rewired.Player.GetButtonDown(string)` (result filter, FR-UI-53).
   - `VisualNovel.DialogueBoxParams.Update` (prefix, FR-UI-54 and FR-UI-55).
+  - `Courtroom.PsychProfileGUI.Start` and `SetText` (prefix), FR-UI-35a. The class has no `Awake`.
 - **Controller navigation (FR-UI-51).** The menus use Unity's automatic navigation (pause
   buttons and Settings tab buttons: Vertical with wrap-around; evidence tabs: Horizontal
   with wrap-around). `Selectable.FindSelectable` searches *every* active selectable in the
@@ -259,6 +260,16 @@ Loading sequence:
   600 frames of that keeps it. A bar shown before the first Move after loading a game
   without such a record has no known location and isn't restored. Reported as
   `psych_profile` (`[features] game_fixes`).
+- **Psychological Profile description (FR-UI-35a).** The profile is the "Psychological
+  Profile" prefab (`Courtroom.PsychProfileGUI`; fields `description` : `TMP_Text`,
+  `descriptionObj`, `expanded`; `ToggleExpand()` on *Expand Profile*). Traced in game: the root
+  has a `VerticalLayoutGroup` (spacing 22) and a vertical `ContentSizeFitter`, children `Header`
+  (TMP 31.5, auto-size 18..32, `LocalizedText`), `Icon` (`InputGlyph`, ignores layout) and
+  `Text (TMP)`, the description (TMP 20, no auto-size, preferred-height `ContentSizeFitter`),
+  which expanding activates. No `GUIExpander` is involved: the panel follows the text, so the
+  unit only enlarges `Text (TMP)` (`layout::scale_tmp`, auto-size minimum kept). It is skipped
+  when either fitter no longer follows the contents, as the text would then be clipped. Reported
+  as `psych_profile_text` (`[features] sizing`).
 - **Text log line restore (FR-UI-19).** Super Text Mesh's `rememberReadPosition`
   (the original mod's fix) has no effect in this build. While the log is open, the
   dialogue text is rebuilt and a fully revealed line is drawn unrevealed. The
@@ -394,7 +405,8 @@ autoplay_delay = 1.0    ; 0.0 .. 10.0, optional (no warning when missing)
 
 [features]
 sizing = true                 ; units dialogue_box, narrator_box, dialogue_text_fit, cross_examination,
-                              ; cross_examination_text_fit, story_images, evidence_menu, evidence_notification
+                              ; cross_examination_text_fit, story_images, evidence_menu, evidence_notification,
+                              ; psych_profile_text
 text_log = true               ; unit text_log; global skip_seen
 pause_when_unfocused = true
 navigation = true             ; globals investigation_shortcuts, investigation_selection, evidence_buttons

@@ -19,7 +19,8 @@ const char *comp_name(Comp c) {
                                         "SettingsMenu", "SettingsTab", "LoadTabOnSelect", "LocalizedText",
                                         "SetActiveOnPlatforms", "CustomSettingDropdown", "TMP_Dropdown", "SaveMenu",
                                         "SaveMenuButton", "GUIConfirm", "OptionButtonList",
-                                        "MoveLocationMenu", "BasicDialogueChoice", "DeductionPrompt"};
+                                        "MoveLocationMenu", "BasicDialogueChoice", "DeductionPrompt",
+                                        "PsychProfileGUI"};
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<size_t>(Comp::Count), "component names");
     return names[static_cast<size_t>(c)];
 }

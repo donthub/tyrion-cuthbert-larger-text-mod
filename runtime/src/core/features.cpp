@@ -859,6 +859,43 @@ class EvidenceMenuUnit : public Unit {
 };
 
 // ---------------------------------------------------------------------------
+// Psychological Profile description (FR-UI-35a)
+
+// The profile ("Psychological Profile" prefab, Courtroom.PsychProfileGUI) is a
+// panel whose vertical layout group and size fitter follow its children. The
+// description that expanding shows, "Text (TMP)", sizes its own height to its
+// text (preferred-size fitter), so enlarging its font grows the panel with it.
+class PsychProfileUnit : public Unit {
+  public:
+    PsychProfileUnit() : Unit("psych_profile_text", "sizing", Target::PsychProfile) {}
+    bool matches(Ui &, Handle) override { return true; }
+
+    static constexpr const char *kDescription = "Text (TMP)";
+
+    void validate(Ui &ui, Handle root) override {
+        expect(ui.has(root, Comp::VLayout) && ui.has(root, Comp::SizeFitter), "profile panel is not laid out by its children");
+        expect(ui.get(root, Comp::SizeFitter, Prop::FitVertical) != 0.0, "profile panel has a fixed height");
+        Handle text = need(ui, root, kDescription, {Comp::Tmp, Comp::SizeFitter});
+        expect(static_cast<int>(ui.get(text, Comp::SizeFitter, Prop::FitVertical)) == kFitPreferred,
+               "profile description has a fixed height");
+        TmpSize now = read_tmp(ui, text);
+        if (!orig_) {
+            orig_ = now;
+            return;
+        }
+        // A new copy of the prefab has the game's size; another one was enlarged already.
+        if (!near(now.font_size, orig_->font_size)) throw AlreadyApplied();
+    }
+
+    void apply(Tx &tx, Handle root, const Context &ctx) override {
+        write_tmp(tx, tx.ui().find(root, kDescription), layout::scale_tmp(*orig_, ctx.settings.scale, true));
+    }
+
+  private:
+    std::optional<TmpSize> orig_;
+};
+
+// ---------------------------------------------------------------------------
 // Evidence popup (FR-UI-29 ... FR-UI-35)
 
 class NotificationUnit : public Unit {
@@ -1593,6 +1630,7 @@ std::vector<std::unique_ptr<Unit>> make_units() {
     units.push_back(std::make_unique<TextLogUnit>());
     units.push_back(std::make_unique<EvidenceMenuUnit>());
     units.push_back(std::make_unique<NotificationUnit>());
+    units.push_back(std::make_unique<PsychProfileUnit>());
     units.push_back(std::make_unique<SettingsTabUnit>());
     units.push_back(std::make_unique<SaveMenuUnit>());
     return units;
