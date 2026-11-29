@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -55,6 +57,33 @@ jobs:
             exit 1
           fi
 
+      - name: Build release notes
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          # Previous tag: for a stable release, the last stable tag (prereleases are skipped);
+          # for a prerelease, the last tag of any kind.
+          if [ "$PRERELEASE" = "true" ]; then
+            pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          else
+            pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          fi
+          prev="$(git tag --merged "$TAG" --sort=-v:refname | grep -E "$pattern" | grep -vxF "$TAG" | head -n1 || true)"
+          if [ -n "$prev" ]; then range="$prev..$TAG"; else range="$TAG"; fi
+          # Commit subjects to leave out of the notes (extend as needed).
+          noise='^- (Release|Bump version|\[skip changelog\])'
+          {
+            echo "## Changes"
+            git log --no-merges --format='- %s (%h)' "$range" | grep -Ev "$noise" || echo "- No changes"
+            if [ -n "$prev" ]; then
+              echo
+              echo "**Full Changelog**: https://github.com/$GITHUB_REPOSITORY/compare/$prev...$TAG"
+            fi
+          } > notes.md
+          cat notes.md
+
       - name: Build runtime and run C++ tests
         run: python scripts/build_runtime.py --version "${{ steps.version.outputs.version }}" --test
 
@@ -77,4 +106,4 @@ jobs:
           args=()
           if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
           gh release create "$TAG" dist/*.zip dist/*.tar.gz \
-            --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --verify-tag "${args[@]}"
+            --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag "${args[@]}"
