@@ -23,7 +23,8 @@ class UninstallTests(ToolTestCase):
         self.before = tree(self.game)
 
     def test_clean_removal(self):
-        self.install(self.game, "--scale", "1.3")
+        self.install(self.game)
+        self.set_settings(self.game, scale=1.3)
         write(os.path.join(self.mod, "runtime.log"), LOG_SAMPLE)
         write(os.path.join(self.mod, "runtime.log.1"), LOG_SAMPLE)
         with open(os.path.join(self.mod, "config.ini"), "a", encoding="utf-8") as f:
@@ -140,7 +141,8 @@ class StatusTests(ToolTestCase):
         self.assertIn(os.path.join(self.mod, "runtime.log"), out)
 
     def test_installed_shows_settings_and_switches(self):
-        self.install(self.game, "--scale", "1.3", "--opacity", "0.8")
+        self.install(self.game)
+        self.set_settings(self.game, scale=1.3, opacity=0.8)
         path = os.path.join(self.mod, "config.ini")
         write(path, read(path).decode().replace("sizing = true", "sizing = false"))
         out = self.status()

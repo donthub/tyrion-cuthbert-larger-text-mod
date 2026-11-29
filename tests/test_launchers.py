@@ -11,6 +11,12 @@ from support import TOOL_DIR, read, write
 
 ACTIONS = ("Install", "Uninstall", "Update", "Status")
 
+# Stands in for larger_text_mod.py: shows the arguments it got, then fails.
+STUB_TOOL = ("import sys\n"
+             "print('argv=' + repr(sys.argv[1:]))\n"
+             "print('ERROR: stub failure', file=sys.stderr)\n"
+             "sys.exit(1)\n")
+
 
 def run(cmd, **kwargs):
     env = dict(os.environ, LTM_NO_PAUSE="1")
@@ -59,15 +65,19 @@ class WindowsLauncherTests(unittest.TestCase):
             r = self.bat(action + ".bat", "--help")
             self.assertEqual(r.returncode, 0, r.stdout)
             self.assertIn(b"Usage: " + action.encode() + b".bat", r.stdout)
-        self.assertEqual(self.bat("Install.bat", "1", "2", "3").returncode, 2)
+        self.assertEqual(self.bat("Install.bat", "1.3").returncode, 2)
         self.assertEqual(self.bat("Uninstall.bat", "x").returncode, 2)
         self.assertEqual(self.bat("Status.bat", "x").returncode, 2)
         self.assertEqual(self.bat("Update.bat", "--nope").returncode, 2)
 
-    def test_failure_exit_code_and_error_line(self):
-        r = self.bat("Install.bat", "5")
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn(b"ERROR: Invalid scale '5'", r.stdout)
+    def test_install_passes_no_arguments_and_reports_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(os.path.join(TOOL_DIR, "Install.bat"), tmp)
+            write(os.path.join(tmp, "larger_text_mod.py"), STUB_TOOL)
+            r = self.bat("Install.bat", cwd=tmp)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn(b"argv=['install']", r.stdout)
+            self.assertIn(b"Install FAILED", r.stdout)
 
     def test_update_survives_self_replacement(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -95,14 +105,19 @@ class LinuxLauncherTests(unittest.TestCase):
             r = self.sh(os.path.join(TOOL_DIR, action + ".sh"), "--help")
             self.assertEqual(r.returncode, 0, r.stdout)
             self.assertIn(b"Usage: ./" + action.encode() + b".sh", r.stdout)
-        self.assertEqual(self.sh(os.path.join(TOOL_DIR, "Install.sh"), "1", "2", "3").returncode, 2)
+        self.assertEqual(self.sh(os.path.join(TOOL_DIR, "Install.sh"), "1.3").returncode, 2)
         self.assertEqual(self.sh(os.path.join(TOOL_DIR, "Status.sh"), "x").returncode, 2)
         self.assertEqual(self.sh(os.path.join(TOOL_DIR, "Update.sh"), "--nope").returncode, 2)
 
-    def test_failure_exit_code_and_error_line(self):
-        r = self.sh(os.path.join(TOOL_DIR, "Install.sh"), "5")
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn(b"ERROR: Invalid scale '5'", r.stdout)
+    def test_install_passes_no_arguments_and_reports_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = os.path.join(tmp, "Install.sh")
+            shutil.copy(os.path.join(TOOL_DIR, "Install.sh"), script)
+            write(os.path.join(tmp, "larger_text_mod.py"), STUB_TOOL)
+            r = self.sh(script)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn(b"argv=['install']", r.stdout)
+            self.assertIn(b"Install FAILED", r.stdout)
 
     def test_update_survives_self_replacement(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import sys
@@ -138,10 +139,20 @@ class ToolTestCase(unittest.TestCase):
             rc = ltm.main(list(argv))
         return rc, out.getvalue(), err.getvalue()
 
-    def install(self, game, *extra):
-        rc, out, err = self.run_tool("install", "--game-dir", game, *extra)
+    def install(self, game):
+        rc, out, err = self.run_tool("install", "--game-dir", game)
         self.assertEqual(rc, 0, out + err)
         return out
+
+    def set_settings(self, game, scale=None, opacity=None):
+        """Sets scale/opacity in an installed config.ini, as the player would."""
+        path = os.path.join(game, MOD, "config.ini")
+        text = read(path).decode("utf-8")
+        for key, value in (("scale", scale), ("opacity", opacity)):
+            if value is not None:
+                text, n = re.subn(r"(?m)^{} = [^\r\n]*".format(key), "{} = {}".format(key, value), text, count=1)
+                assert n == 1, key
+        write(path, text)
 
     def manifest(self, game):
         with open(os.path.join(game, MOD, "manifest.json"), encoding="utf-8") as f:

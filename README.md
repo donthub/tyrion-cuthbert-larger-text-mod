@@ -41,7 +41,7 @@ The game itself does not need Python. Nothing is installed system-wide and nothi
    - **Windows:** double-click `TyrionCuthbertLargerTextMod\Install.bat`.
    - **Steam Deck (Desktop Mode) / Linux:** open a terminal in the `TyrionCuthbertLargerTextMod` folder and run `./Install.sh`.
 
-   For other settings, pass a scale (1.1–2.0, default 1.5) and an opacity (0.0–1.0, default 0.99): `Install.bat 1.3 0.8` or `./Install.sh 1.3 0.8`.
+   To change the text size, box opacity and other settings, use *Settings* → *Mod* in the game or edit `config.ini` (see [Configuration](#configuration)).
 4. **Steam Deck / Linux only, once:** in Steam, open the game's *Properties* → *General* → *Launch Options* and enter
 
    ```
@@ -74,7 +74,7 @@ The tab is there even when the master switch is off, so you can switch the mod b
 
 ### In config.ini
 
-Install writes `TyrionCuthbertLargerTextMod/config.ini`. Edit it with any text editor (with the game closed, or the in-game tab may save over your edit); changes take effect at the next game start. Re-running Install changes only `scale` and `opacity` and keeps everything else. The in-game tab changes only the line of the setting you changed and keeps your comments and any other lines.
+Install writes `TyrionCuthbertLargerTextMod/config.ini`. Edit it with any text editor (with the game closed, or the in-game tab may save over your edit); changes take effect at the next game start. Re-running Install keeps it (it only rewrites feature keys of earlier versions). The in-game tab changes only the line of the setting you changed and keeps your comments and any other lines.
 
 ```ini
 [general]
@@ -144,7 +144,7 @@ The runtime writes `TyrionCuthbertLargerTextMod/runtime.log` at every game start
 | --- | --- |
 | No `runtime.log` after starting the game | The loader was not loaded. On Steam Deck/Linux, check the launch option. On Windows, check that `version.dll` is in the game folder (Status). |
 | A feature is `skipped` | A game update changed that menu. The rest keeps working; check for a mod update. |
-| Text too large, or long text shrunk too often | Choose a smaller *Text Size* in *Settings* → *Mod* and restart the game, or re-run Install with a smaller scale, e.g. `Install 1.3`. |
+| Text too large, or long text shrunk too often | Choose a smaller *Text Size* in *Settings* → *Mod* and restart the game. |
 | Want the original look back temporarily | Set the *Mod* option to *Off* in *Settings* → *Mod* (or `enabled = false` in `config.ini`) and restart the game. |
 | No *Mod* tab in the Settings menu | Look for `FEATURE settings_menu` in the log: a game update may have changed the menu. Edit `config.ini` instead. |
 
@@ -181,7 +181,7 @@ The build needs no game files, reference assemblies or stubs: the runtime finds 
 
 ### In-game validation
 
-1. Install with each combination of scale 1.1, 1.3, 1.5, 2.0 and opacity 0, 0.8, 0.99, 1 (Windows and Steam Deck). Check that `runtime.log` shows every feature `applied` and none `skipped` or `failed`.
+1. Install, then try each combination of scale 1.1, 1.3, 1.5, 2.0 and opacity 0, 0.8, 0.99, 1 (set in *Settings* → *Mod* or `config.ini`; Windows and Steam Deck). Check that `runtime.log` shows every feature `applied` and none `skipped` or `failed`.
 2. Work through the manual checklist in `REQUIREMENTS.md` §12.3: dialogue/narrator/testimony boxes, text log (open and close on completed and revealing lines), evidence tabs with long entries, both popup variants, story images, scene changes and loading saves, and focus switching.
 3. Set `enabled = false` and check that the game looks unmodded.
 4. Uninstall, then run Steam's *Verify integrity of game files*: it should find nothing to repair.

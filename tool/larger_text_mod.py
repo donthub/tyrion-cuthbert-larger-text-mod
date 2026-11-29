@@ -2,7 +2,7 @@
 """Tyrion Cuthbert: Attorney of the Arcane - Larger Text Mod: install, uninstall, status.
 
 Usage:
-    python larger_text_mod.py install [--scale S] [--opacity O] [--game-dir DIR]
+    python larger_text_mod.py install [--game-dir DIR]
     python larger_text_mod.py uninstall [--game-dir DIR]
     python larger_text_mod.py status [--game-dir DIR]
 
@@ -241,26 +241,6 @@ def format_number(value):
     return repr(float(value))
 
 
-def validate_settings(scale_text, opacity_text):
-    """Validates the command-line scale/opacity. Returns (scale or None, opacity or None)."""
-    scale = opacity = None
-    if scale_text is not None:
-        scale = parse_number(scale_text)
-        if scale is None or not SCALE_MIN <= scale <= SCALE_MAX:
-            raise ModError(
-                "Invalid scale '{}': it must be a number from 1.1 to 2.0.".format(scale_text),
-                hint="Example: Install 1.3 (use a dot as the decimal separator).",
-            )
-    if opacity_text is not None:
-        opacity = parse_number(opacity_text)
-        if opacity is None or not OPACITY_MIN <= opacity <= OPACITY_MAX:
-            raise ModError(
-                "Invalid opacity '{}': it must be a number from 0.0 to 1.0.".format(opacity_text),
-                hint="Example: Install 1.5 0.8 (use a dot as the decimal separator).",
-            )
-    return scale, opacity
-
-
 def _strip_inline_comment(value):
     """Removes an inline comment: ';' or '#' at the start or after whitespace (as the runtime does)."""
     for i, ch in enumerate(value):
@@ -347,23 +327,23 @@ def parse_config(text):
     return settings, warnings
 
 
-def default_config_text(scale=SCALE_DEFAULT, opacity=OPACITY_DEFAULT):
+def default_config_text():
     lines = [
         "; Tyrion Cuthbert Larger Text Mod - settings",
         "; Read at every game start: changes take effect the next time you start the game.",
         "; You can also change these in the game: Settings > Mod (it saves to this file).",
         "; Lines starting with ; or # are comments. Booleans: true/false, yes/no, on/off, 1/0.",
         "; Missing or invalid values fall back to their defaults (a warning goes to runtime.log).",
-        "; Install keeps this file when it runs again and only changes scale/opacity when given.",
+        "; Install keeps this file when it runs again.",
         "",
         "[general]",
         "; Master switch. false = the game looks and behaves exactly as without the mod.",
         "enabled = true",
         "; Text size multiplier, 1.1 to 2.0 (default 1.5 = 50% larger).",
-        "scale = " + format_number(scale),
+        "scale = " + format_number(SCALE_DEFAULT),
         "; Opacity of the dialogue and narrator panel backgrounds,",
         "; 0.0 (transparent) to 1.0 (opaque) (default 0.99).",
-        "opacity = " + format_number(opacity),
+        "opacity = " + format_number(OPACITY_DEFAULT),
         "; Autoplay: extra seconds to wait after a line before the next one,",
         "; 0.0 (the game's own wait) to 10.0 (default 1.0).",
         "autoplay_delay = " + format_number(AUTOPLAY_DELAY_DEFAULT),
@@ -449,69 +429,6 @@ def migrate_config_text(text):
     return bom + "".join(out)
 
 _KEY_LINE_RE = re.compile(r"^(\s*)([^=\s]+)(\s*=[ \t]*)(.*?)$")
-
-
-def update_config_text(text, scale=None, opacity=None):
-    """Returns config text with scale/opacity in [general] set (only those given).
-
-    Everything else - comments, unknown keys, feature switches, line endings - is kept.
-    text=None creates the documented default config.
-    """
-    if text is None:
-        return default_config_text(
-            SCALE_DEFAULT if scale is None else scale,
-            OPACITY_DEFAULT if opacity is None else opacity,
-        )
-    updates = {}
-    if scale is not None:
-        updates["scale"] = format_number(scale)
-    if opacity is not None:
-        updates["opacity"] = format_number(opacity)
-    if not updates:
-        return text
-    bom = "﻿" if text.startswith("﻿") else ""
-    body = text[len(bom):]
-    newline = "\r\n" if "\r\n" in body else "\n"
-    lines = body.splitlines(True)
-    section = None
-    found = set()
-    general_end = None  # index after which missing keys are inserted
-    for i, raw in enumerate(lines):
-        content = raw.rstrip("\r\n")
-        ending = raw[len(content):]
-        code = content.strip()
-        if code.startswith("["):
-            section = code[1:-1].strip().lower() if code.endswith("]") else ""
-            if section == "general":
-                general_end = i
-            continue
-        if section != "general" or not code or code[0] in ";#":
-            continue
-        general_end = i
-        m = _KEY_LINE_RE.match(content)
-        if not m or "=" not in content:
-            continue
-        key = m.group(2).lower()
-        if key not in updates:
-            continue
-        rest = m.group(4)
-        value = _strip_inline_comment(rest)
-        comment = rest[len(value):]
-        trailing_ws = value[len(value.rstrip()):]
-        lines[i] = m.group(1) + m.group(2) + m.group(3) + updates[key] + (trailing_ws + comment if comment else "") + ending
-        found.add(key)
-    missing = [k for k in ("scale", "opacity") if k in updates and k not in found]
-    if missing:
-        new_lines = ["{} = {}{}".format(k, updates[k], newline) for k in missing]
-        if general_end is None:
-            if lines and not lines[-1].endswith("\n"):
-                lines[-1] += newline
-            lines.extend([newline, "[general]" + newline] + new_lines)
-        else:
-            if not lines[general_end].endswith("\n"):
-                lines[general_end] += newline
-            lines[general_end + 1:general_end + 1] = new_lines
-    return bom + "".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -869,7 +786,6 @@ def proton_note_lines():
 
 
 def cmd_install(args, platform):
-    scale, opacity = validate_settings(args.scale, args.opacity)
     ensure_game_not_running(platform)
     game_dir, mod_dir = resolve_dirs(args.game_dir)
     check_game_folder(game_dir, mod_dir)
@@ -900,7 +816,7 @@ def cmd_install(args, platform):
         old_text = None
     if old_text is not None:
         old_text = migrate_config_text(old_text)
-    new_config = update_config_text(old_text, scale, opacity).encode("utf-8")
+    new_config = (default_config_text() if old_text is None else old_text).encode("utf-8")
     settings, warnings = parse_config(new_config.decode("utf-8"))
 
     manifest_path = os.path.join(mod_dir, MANIFEST_NAME)
@@ -1183,9 +1099,7 @@ def build_parser():
                      description="Install, uninstall or check the Tyrion Cuthbert Larger Text Mod.")
     sub = parser.add_subparsers(dest="command", metavar="{install,uninstall,status}")
     sub.required = True
-    p = sub.add_parser("install", help="install the mod or change its settings")
-    p.add_argument("--scale", help="text size multiplier, 1.1 to 2.0 (default 1.5; kept on re-install)")
-    p.add_argument("--opacity", help="dialogue panel background opacity, 0.0 to 1.0 (default 0.99; kept on re-install)")
+    p = sub.add_parser("install", help="install the mod (keeps an existing config.ini)")
     p.add_argument("--game-dir", help="game folder (default: parent of the mod folder)")
     p = sub.add_parser("uninstall", help="remove everything Install added")
     p.add_argument("--game-dir", help="game folder (default: parent of the mod folder)")

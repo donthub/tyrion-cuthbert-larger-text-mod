@@ -1,16 +1,15 @@
 #!/bin/sh
 # Tyrion Cuthbert Larger Text Mod - Install launcher for Linux / Steam Deck.
-# Usage: ./Install.sh [scale] [opacity]
+# Usage: ./Install.sh
 # The whole script is one { ... } block ending in exit, so the shell has read all of it
 # before it starts running.
 {
 usage() {
     cat <<'EOF'
-Usage: ./Install.sh [scale] [opacity]
-  scale    text size multiplier, 1.1 to 2.0 (default 1.5)
-  opacity  dialogue panel background opacity, 0.0 to 1.0 (default 0.99)
-Example: ./Install.sh 1.3 0.8
-Running Install again keeps your config.ini and only changes the values you give.
+Usage: ./Install.sh
+Installs the mod into the game folder.
+Change text size, opacity and other settings in the game (Settings > Mod) or in config.ini.
+Running Install again keeps your config.ini.
 EOF
 }
 
@@ -26,8 +25,8 @@ esac
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
 esac
-if [ "$#" -gt 2 ]; then
-    echo "ERROR: Too many arguments." >&2
+if [ "$#" -ne 0 ]; then
+    echo "ERROR: Wrong arguments." >&2
     usage >&2
     exit 2
 fi
@@ -51,15 +50,10 @@ if [ -z "$PY" ]; then
     echo "      e.g. 'sudo apt install python3' or 'sudo dnf install python3', then run this again." >&2
     exit 1
 fi
-SCALE=${1:-}
-OPACITY=${2:-}
-set --
-if [ -n "$SCALE" ]; then set -- "$@" --scale "$SCALE"; fi
-if [ -n "$OPACITY" ]; then set -- "$@" --opacity "$OPACITY"; fi
 
 echo "Tyrion Cuthbert Larger Text Mod - Install"
 echo
-"$PY" "$SCRIPT_DIR/larger_text_mod.py" install "$@"
+"$PY" "$SCRIPT_DIR/larger_text_mod.py" install
 rc=$?
 echo
 if [ "$rc" -ne 0 ]; then

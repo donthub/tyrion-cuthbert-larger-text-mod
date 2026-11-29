@@ -48,8 +48,8 @@ The mod makes the game's text and UI easier to read on small screens, especially
 | # | Actor | Scenario |
 | --- | --- | --- |
 | UC-1 | Player | Fresh install with the default settings. |
-| UC-2 | Player | Install with a custom scale and/or opacity. |
-| UC-3 | Player | Change the settings in the game's Settings menu (*Mod* tab), by editing the config or by re-running Install; the change takes effect at the next game start. |
+| UC-2 | Player | Re-run Install over an existing installation; the settings are kept. |
+| UC-3 | Player | Change the settings in the game's Settings menu (*Mod* tab), or by editing the config; the change takes effect at the next game start. |
 | UC-4 | Player | Uninstall to remove everything the mod added. |
 | UC-5 | Player | Check the installation status. |
 | UC-6 | Player | The game was updated by Steam: nothing to do. Re-run Install only if Status reports that Steam removed some of the mod's files. |
@@ -189,9 +189,9 @@ All UI changes **shall** be scaled by the chosen *scale*. At runtime they **shal
 ## 5. Functional requirements – installer
 
 ### 5.1 Interface
-- **FR-INST-1** The installer shall take two optional parameters, *scale* (default 1.5) and *opacity* (default 0.99), and write them to the config.
-- **FR-INST-2** The scale shall be a finite number from 1.1 to 2.0, inclusive. The opacity shall be a finite number from 0.0 to 1.0, inclusive. Invalid values shall be rejected **before** anything is downloaded or written.
-- **FR-INST-3** Every platform's user-facing launcher shall accept these as positional arguments, e.g. `Install 1.3 0.8`. The core tool shall also accept them as named options, plus an option to set the game folder explicitly. By default, the game folder is the parent of the mod folder.
+- **FR-INST-1** The installer shall take no settings parameters. A fresh install shall write the config with the defaults (scale 1.5, opacity 0.99); the player changes settings in the game (FR-UI-42) or in the config.
+- **FR-INST-2** Unexpected arguments shall be rejected as a usage error **before** anything is downloaded or written.
+- **FR-INST-3** Every platform's user-facing launcher shall take no arguments other than a help option. The core tool shall accept an option to set the game folder explicitly. By default, the game folder is the parent of the mod folder.
 
 ### 5.2 Preconditions
 - **FR-INST-4** The installer shall refuse to run while the game is running. It shall detect the game process both on Windows and on Linux, where it runs through Proton/Wine.
@@ -204,8 +204,8 @@ All UI changes **shall** be scaled by the chosen *scale*. At runtime they **shal
 - **FR-INST-9** Every file shall be written atomically: write to a temporary file, then rename it over the target.
 - **FR-INST-10** The installer shall record every file it adds, with its hash, in the manifest. The manifest shall be written so that an interrupted install can still be uninstalled cleanly.
 - **FR-INST-11** If installing fails, every file added during that run shall be removed, the previous config and manifest shall be restored, and the error shall be reported.
-- **FR-INST-12** Re-running Install on an existing installation shall only update the config and add or replace mod-owned files that are missing or outdated. The result shall be the same as a fresh install with the same settings.
-- **FR-INST-13** Install shall keep any unknown keys and the player's feature switches in an existing config. It shall change only scale and opacity, and only when they are given, and rewrite the per-feature switches of earlier versions to their group switches (FR-RT-4) with the same effect.
+- **FR-INST-12** Re-running Install on an existing installation shall only migrate the config (FR-INST-13) and add or replace mod-owned files that are missing or outdated. The result shall be the same as a fresh install with the same settings.
+- **FR-INST-13** Install shall keep any unknown keys and the player's feature switches in an existing config. It shall not change any setting, and shall rewrite the per-feature switches of earlier versions to their group switches (FR-RT-4) with the same effect.
 - **FR-INST-14** After a successful install, the installer shall print a summary: the settings, the features enabled, where the config and log are, and any one-time platform step (FR-RT-2).
 
 ---
@@ -246,7 +246,7 @@ All UI changes **shall** be scaled by the chosen *scale*. At runtime they **shal
 - **FR-LAUNCH-5** Uninstall and Status shall not need the private dependencies or network access.
 - **FR-LAUNCH-6** Any prerequisite the player has to install themselves shall be minimal and documented in the README. When it is missing, the launcher shall print clear instructions for getting it.
 - **FR-LAUNCH-7** Dependencies prepared for one runtime or architecture shall never be reused with an incompatible one.
-- **FR-LAUNCH-8** Before downloading anything, the installer shall run the preflight checks: game not running, valid placement, valid parameters, no original-mod installation, supported engine and backend (§5.2).
+- **FR-LAUNCH-8** Before downloading anything, the installer shall run the preflight checks: game not running, valid placement, no original-mod installation, supported engine and backend (§5.2).
 - **FR-LAUNCH-9** Launchers shall support `--help` and reject wrong argument counts with a usage message.
 - **FR-LAUNCH-10** Each launcher shall refuse to run on the wrong operating system and point to the correct launcher.
 
@@ -379,7 +379,7 @@ These questions were raised while the spec was being written and have been agree
 | D-5 | Migration from the original mod | Not required. The new mod is first installed on a fresh, unmodded game. An existing original-mod installation is detected and refused (FR-INST-6, §13). |
 | D-6 | Mechanism | Runtime injection replaces offline asset patching. The game's original files are never modified, and mod or game updates need no re-patching (§1.2, §4). |
 | D-7 | Loader | How the runtime component is loaded is left to implementation (§1.3, NFR-7). |
-| D-8 | Settings | A config file, read at game start; edited directly or written by Install (FR-RT-3 … FR-RT-5, FR-INST-1). |
+| D-8 | Settings | A config file, read at game start; created by Install with the defaults, then changed in the game or edited directly (FR-RT-3 … FR-RT-5, FR-INST-1). |
 | D-9 | Structure mismatch | Skip only the affected feature and log the reason; everything else keeps working (FR-RT-6, FR-GU-3). |
 | D-10 | Text that doesn't fit | Text that would leave its container at the enlarged size shrinks just enough to fit, never below the game's own size (FR-UI-0d). |
 | D-11 | Detail fields | Detail fields (and the evidence menu's *View* button) stay in their original place beside the picture, under the item name, and take that space: when detail rows are shown, the description starts below the picture (FR-UI-22, FR-UI-25, FR-UI-34). |

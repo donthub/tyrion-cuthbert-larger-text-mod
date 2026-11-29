@@ -107,7 +107,9 @@ class UpdateSuccessMixin:
         self.do_update_success()
 
     def do_update_success(self):
-        self.install(self.game, "--scale", "1.3")
+        self.install(self.game)
+        self.set_settings(self.game, scale=1.3)
+        self.install(self.game)  # the manifest now records the changed config
         self.add_player_files()
         config = read(os.path.join(self.mod, "config.ini"))
         keep = {rel: data for rel, data in tree(self.game).items()

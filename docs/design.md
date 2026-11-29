@@ -348,9 +348,8 @@ Loading sequence:
     by `settingName`. If these hooks can't be installed, the tab is not added.
   - When the shown tab is `LTM Mod`, the per-frame tick fills the dropdowns
     from `config.ini` as it is on disk and then polls `TMP_Dropdown.value`; a
-    change is written with `update_config` (same rules as the installer's
-    `update_config_text`) to `config.ini.tmp` and moved over `config.ini`. It
-    takes effect at the next start (FR-RT-5).
+    change is written with `update_config` to `config.ini.tmp` and moved over
+    `config.ini`. It takes effect at the next start (FR-RT-5).
   - With the master switch off, only this hook, the skips and the frame hook are
     installed (FR-RT-10).
 - **Unattended in-game checks.** `[debug] commands = true` enables a command file

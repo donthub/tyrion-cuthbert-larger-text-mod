@@ -64,25 +64,33 @@ class InstallTests(ToolTestCase):
         self.assertIn('WINEDLLOVERRIDES="version=n,b" %command%', out)
         self.assertIn("Launch Options", out)
 
-    def test_custom_settings(self):
-        out = self.install(self.game, "--scale", "1.3", "--opacity", "0.8")
+    def test_repeat_install_keeps_the_players_settings(self):
+        self.install(self.game)
+        self.set_settings(self.game, scale=1.3, opacity=0.8)
+        config = read(os.path.join(self.mod, "config.ini"))
+        out = self.install(self.game)
+        self.assertEqual(read(os.path.join(self.mod, "config.ini")), config)
         settings, _ = self.config_settings()
         self.assertEqual((settings["scale"], settings["opacity"]), (1.3, 0.8))
         self.assertIn("Scale:   1.3", out)
+        self.assertIn("Opacity: 0.8", out)
 
     def test_repeat_install_is_idempotent(self):
-        self.install(self.game, "--scale", "1.3")
+        self.install(self.game)
+        self.set_settings(self.game, scale=1.3)
+        self.install(self.game)
         first = tree(self.game)
-        self.install(self.game, "--scale", "1.3")
-        self.assertEqual(tree(self.game), first)
         self.install(self.game)
         self.assertEqual(tree(self.game), first)
 
     def test_repeat_install_equals_fresh_install(self):
-        self.install(self.game, "--scale", "1.3", "--opacity", "0.5")
-        self.install(self.game, "--scale", "1.7", "--opacity", "0.2")
+        self.install(self.game)
+        self.set_settings(self.game, scale=1.7, opacity=0.2)
+        self.install(self.game)
         other = make_fake_game(os.path.join(self.root, "other"))
-        self.install(other, "--scale", "1.7", "--opacity", "0.2")
+        self.install(other)
+        self.set_settings(other, scale=1.7, opacity=0.2)
+        self.install(other)
         a, b = tree(self.game), tree(other)
         for t in (a, b):
             t.pop(MOD + "/manifest.json")
@@ -110,9 +118,9 @@ class InstallTests(ToolTestCase):
         text += "\n[my_section]\nfoo = bar\n"
         text = text.replace("[features]", "my_unknown = 42\n\n[features]")
         write(path, text)
-        out = self.install(self.game, "--opacity", "0.5")
+        out = self.install(self.game)
         new_text = read(path).decode("utf-8")
-        self.assertEqual(new_text, text.replace("opacity = 0.99", "opacity = 0.5"))
+        self.assertEqual(new_text, text)
         settings, _ = self.config_settings()
         self.assertFalse(settings["features"]["text_log"])
         self.assertFalse(settings["enabled"])
@@ -120,15 +128,14 @@ class InstallTests(ToolTestCase):
         self.assertIn("Features disabled: text_log", out)
         self.assertEqual(self.manifest(self.game)["files"][1]["sha256"], sha(new_text.encode("utf-8")))
 
-    def test_invalid_parameters_are_rejected_before_anything_else(self):
+    def test_settings_arguments_are_rejected_before_anything_else(self):
         before = tree(self.root)
-        self.game_running = True  # parameter validation comes first
-        for args in (("--scale", "2.5"), ("--scale", "1.0"), ("--scale", "abc"), ("--scale", "nan"),
-                     ("--scale", "inf"), ("--opacity", "-0.1"), ("--opacity", "1.5")):
+        self.game_running = True  # argument parsing comes first
+        for args in (("--scale", "1.3"), ("--opacity", "0.8"), ("1.3",)):
             with self.subTest(args=args):
                 rc, out, err = self.run_tool("install", "--game-dir", self.game, *args)
-                self.assertEqual(rc, 1)
-                self.assertSingleError(err, "Invalid")
+                self.assertEqual(rc, 2)
+                self.assertSingleError(err, "unrecognized arguments")
         self.assertEqual(tree(self.root), before)
 
     def test_usage_error(self):
@@ -277,11 +284,14 @@ class InstallTests(ToolTestCase):
         self.assertEqual(tree(self.root), before)
 
     def test_rollback_on_write_failure_reinstall(self):
-        self.install(self.game, "--scale", "1.3")
+        self.install(self.game)
+        self.set_settings(self.game, scale=1.3)
+        with open(os.path.join(self.mod, "config.ini"), "a", encoding="utf-8") as f:
+            f.write("dialogue_box = false\n")  # a legacy key: the reinstall rewrites the config
         write(os.path.join(self.mod, "runtime", "version.dll"), FAKE_RUNTIME_NEW)
         before = tree(self.root)
         with self._failing_on("version.dll"):
-            rc, out, err = self.run_tool("install", "--game-dir", self.game, "--scale", "1.8")
+            rc, out, err = self.run_tool("install", "--game-dir", self.game)
         self.assertEqual(rc, 1)
         self.assertEqual(tree(self.root), before)
 

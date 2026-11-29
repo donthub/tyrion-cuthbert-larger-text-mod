@@ -1,20 +1,17 @@
 @echo off
 rem Tyrion Cuthbert Larger Text Mod - Install launcher for Windows.
-rem Usage: Install.bat [scale] [opacity]     (double-click for the defaults)
+rem Usage: Install.bat
 setlocal EnableExtensions DisableDelayedExpansion
 set "LTM_RC=0"
 if /i "%~1"=="--help" goto usage
 if /i "%~1"=="-h" goto usage
-if not "%~3"=="" goto bad_args
+if not "%~1"=="" goto bad_args
 call :find_python || goto no_python
-set "LTM_ARGS="
-if not "%~1"=="" set LTM_ARGS=--scale "%~1"
-if not "%~2"=="" set LTM_ARGS=%LTM_ARGS% --opacity "%~2"
 rem Everything that runs after Python is one block, parsed before it starts.
 (
   echo Tyrion Cuthbert Larger Text Mod - Install
   echo.
-  %LTM_PY% "%~dp0larger_text_mod.py" install %LTM_ARGS%
+  %LTM_PY% "%~dp0larger_text_mod.py" install
   if errorlevel 1 (echo. & echo Install FAILED - see the message above.) else echo.
   call set "LTM_RC=%%errorlevel%%"
   if not defined LTM_NO_PAUSE pause
@@ -22,16 +19,15 @@ rem Everything that runs after Python is one block, parsed before it starts.
 )
 
 :usage
-echo Usage: Install.bat [scale] [opacity]
-echo   scale    text size multiplier, 1.1 to 2.0 (default 1.5)
-echo   opacity  dialogue panel background opacity, 0.0 to 1.0 (default 0.99)
-echo Example: Install.bat 1.3 0.8
-echo Running Install again keeps your config.ini and only changes the values you give.
+echo Usage: Install.bat
+echo Installs the mod into the game folder.
+echo Change text size, opacity and other settings in the game (Settings ^> Mod) or in config.ini.
+echo Running Install again keeps your config.ini.
 goto finish
 
 :bad_args
-echo ERROR: Too many arguments.
-echo Usage: Install.bat [scale] [opacity]   (see Install.bat --help)
+echo ERROR: Wrong arguments.
+echo Usage: Install.bat   (see Install.bat --help)
 set "LTM_RC=2"
 goto finish
 

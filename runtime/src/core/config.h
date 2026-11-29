@@ -56,8 +56,7 @@ struct ConfigUpdate {
 
 // Returns `text` with the given values set. Everything else (comments, inline
 // comments, unknown keys, BOM, line endings) is kept. A missing key is added at
-// the end of its section, a missing section at the end of the file. Same rules
-// as update_config_text in tool/larger_text_mod.py.
+// the end of its section, a missing section at the end of the file.
 std::string update_config(const std::string &text, const std::vector<ConfigUpdate> &updates);
 
 // A number the way the installer writes it (Python repr of a float: 1.5, 0.99, 2.0).
